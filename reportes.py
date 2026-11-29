@@ -1,0 +1,127 @@
+"""Informes de conciliación. Todos los documentos son borradores no aprobados."""
+from collections import Counter
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+def preparar_hojas(pares, revisiones, metadatos):
+    cont = Counter(p["estado"] for p in pares)
+    resumen = [
+        ["IMI CONCILIA - BORRADOR / NO APROBADO", ""],
+        ["Institución", "Gobierno de Corrientes · IMI · lab.IA"],
+        ["Período", metadatos.get("periodo", "")],
+        ["Banco", metadatos.get("banco", "")],
+        ["Cuenta", metadatos.get("cuenta_oculta", "")],
+        ["Extracto", metadatos.get("extracto", "")],
+        ["Libro banco", metadatos.get("libro", "")],
+        ["Estado", "Requiere revisión operativa y aprobación institucional"],
+    ]
+    resumen.extend([[k, v] for k, v in sorted(cont.items())])
+    headers = ["ID", "Estado", "Fecha banco", "Importe banco", "Concepto banco",
+               "Fecha libro", "Importe libro", "Concepto libro", "Diferencia",
+               "Motivo", "Revisión", "Observaciones"]
+    filas = []
+    for p in pares:
+        b, l = p["banco"], p["libro"]
+        r = revisiones.get(p["id"], {})
+        filas.append([
+            p["id"], p["estado"], b.fecha.strftime("%d/%m/%Y") if b else "",
+            float(b.importe) if b else None, b.concepto if b else "",
+            l.fecha.strftime("%d/%m/%Y") if l else "",
+            float(l.importe) if l else None, l.concepto if l else "",
+            float(p["diferencia"]) if p["diferencia"] is not None else None,
+            p["observacion"], r.get("decision", "Pendiente") if p["revision"] else "No requiere",
+            r.get("comentario", ""),
+        ])
+    return {"Resumen": resumen, "Movimientos": [headers]+filas,
+            "Por_revisar": [headers]+[fila for fila in filas if fila[1] != "Conciliado exacto"]}
+
+def exportar_xlsx(hojas):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+    w = Workbook()
+    w.remove(w.active)
+    for title, rows in hojas.items():
+        ws = w.create_sheet(title)
+        for r in rows:
+            ws.append(r)
+        ws.freeze_panes = "A2"
+        for c in ws[1]:
+            c.fill = PatternFill("solid", fgColor="0B6265")
+            c.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        for idx in range(1, len(rows[0])+1):
+            width = min(48, max(14, max((len(str(row[idx-1])) if len(row) >= idx and row[idx-1] is not None else 0) for row in rows[:200])+2))
+            ws.column_dimensions[get_column_letter(idx)].width = width
+    buf = BytesIO()
+    w.save(buf)
+    return buf.getvalue()
+
+def exportar_pdf(pares, revisiones, meta):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from pathlib import Path
+    path = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    font = "Helvetica"
+    if path.exists():
+        try:
+            pdfmetrics.registerFont(TTFont("DejaVu-IMI", str(path)))
+            font = "DejaVu-IMI"
+        except Exception:
+            pass
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=18*mm,
+                            leftMargin=18*mm, topMargin=18*mm, bottomMargin=17*mm)
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="IMIHeading", parent=styles["Heading1"],
+                              fontName=font, fontSize=19, leading=24,
+                              textColor=colors.HexColor("#075a63")))
+    styles.add(ParagraphStyle(name="IMIBody", parent=styles["BodyText"],
+                              fontName=font, fontSize=9, leading=14))
+    styles.add(ParagraphStyle(name="IMISmall", parent=styles["BodyText"],
+                              fontName=font, fontSize=7.8, leading=12))
+    story = [
+        Paragraph("Gobierno de Corrientes · IMI · lab.IA", styles["IMISmall"]),
+        Paragraph("IMI Concilia", styles["IMIHeading"]),
+        Paragraph("Informe preliminar de conciliación bancaria", styles["IMIBody"]),
+        Spacer(1, 12),
+        Paragraph("<b>BORRADOR DE TRABAJO — NO APROBADO.</b>", styles["IMIBody"]),
+        Spacer(1, 8),
+    ]
+    for key, value in [
+        ("Banco", meta.get("banco", "")),
+        ("Período", meta.get("periodo", "")),
+        ("Cuenta", meta.get("cuenta_oculta", "")),
+        ("Extracto", meta.get("extracto", "")),
+        ("Libro banco", meta.get("libro", "")),
+    ]:
+        story.append(Paragraph(f"<b>{escape(key)}:</b> {escape(str(value))}", styles["IMIBody"]))
+    story.append(Spacer(1, 12))
+    counts = Counter(p["estado"] for p in pares)
+    data = [["Estado de conciliación", "Cantidad"]] + [[k, str(v)] for k,v in counts.items()]
+    t = Table(data, colWidths=[116*mm, 43*mm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0,0),(-1,0),colors.HexColor("#0B6265")),
+        ("TEXTCOLOR", (0,0),(-1,0),colors.white),
+        ("ROWBACKGROUNDS", (0,1),(-1,-1),[colors.white, colors.HexColor("#EEF8F5")]),
+        ("FONTNAME", (0,0),(-1,-1),font),
+        ("FONTSIZE", (0,0),(-1,-1),9),
+        ("TOPPADDING", (0,0),(-1,-1),7),
+        ("BOTTOMPADDING", (0,0),(-1,-1),7),
+    ]))
+    story.append(t)
+    story.append(Spacer(1, 12))
+    story.append(Paragraph("<b>Movimientos para revisar</b>", styles["IMIBody"]))
+    for p in [x for x in pares if x["revision"]][:40]:
+        r = revisiones.get(p["id"], {})
+        msg = f'{p["id"]} · {p["estado"]}: {p["observacion"]} · {r.get("decision", "Pendiente")} · {r.get("comentario","")}'
+        story.append(Spacer(1, 5))
+        story.append(Paragraph(escape(msg), styles["IMISmall"]))
+    story.append(Spacer(1, 16))
+    story.append(Paragraph("El sistema no realiza pagos ni asientos. Todas las diferencias requieren validación humana; la aprobación definitiva es externa.", styles["IMIBody"]))
+    doc.build(story)
+    return buf.getvalue()
