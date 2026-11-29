@@ -1,0 +1,227 @@
+"""IMI Concilia — demo web: todos los datos de ejemplo son ficticios."""
+from pathlib import Path
+import hashlib
+import streamlit as st
+import pandas as pd
+
+from core import (leer_pdf, leer_libro_xlsx, conciliar, comprobar_cuentas,
+                  saldos_extracto, cuenta_normalizada)
+from generar_demo import crear_casos
+from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
+
+ROOT = Path(__file__).resolve().parent
+st.set_page_config(page_title="IMI Concilia | Demo", page_icon="🏦", layout="wide")
+
+st.markdown("""<style>
+.block-container{max-width:1250px;padding-top:1.2rem}
+h1,h2,h3{color:#075a63}
+[data-testid="stSidebar"]{background:#f0f8f6}
+[data-testid="stMetric"]{border:1px solid #d9eae7;border-radius:12px;
+padding:12px;background:#fafdfc}
+.stTabs [data-baseweb="tab"]{background:#f2f8f7;border-radius:8px 8px 0 0}
+.stTabs [aria-selected="true"]{background:#def3ed!important;color:#075a63!important}
+.hero{background:linear-gradient(105deg,#064456,#087674 80%);color:white;
+border-radius:14px;padding:18px 25px;margin:8px 0 13px}
+.hero b{color:#d5ed49;font-size:14px;letter-spacing:1px}
+.hero p{font-size:18px;color:#e6f4f1;margin:7px 0}
+</style>""", unsafe_allow_html=True)
+
+st.image(str(ROOT / "assets" / "logo.svg"), width=420)
+st.markdown("""<div class="hero"><b>GOBIERNO DE CORRIENTES · IMI · lab.IA</b>
+<p>Conciliación bancaria asistida · Prototipo de demostración</p></div>""",
+unsafe_allow_html=True)
+st.warning("DEMO PÚBLICA · Utilizá únicamente los documentos ficticios incluidos. "
+           "No cargues datos bancarios reales, personales ni reservados.")
+st.caption("Identidad visual propuesta, no oficializada · Sin conexión a bancos o SIIF · Sin aprobación automática.")
+
+@st.cache_data(show_spinner=False)
+def ejemplos():
+    return crear_casos()
+
+casos = ejemplos()
+if "revisiones" not in st.session_state:
+    st.session_state.revisiones = {}
+if "documentos_id" not in st.session_state:
+    st.session_state.documentos_id = None
+
+with st.sidebar:
+    st.markdown("### Archivos ficticios para probar")
+    st.caption("Descargá los dos archivos de un mismo caso y volvé a cargarlos en Documentos.")
+    for n, (label, (pdf, xlsx)) in enumerate(casos.items(), 1):
+        with st.expander(label):
+            st.download_button("Descargar extracto PDF", pdf,
+                file_name=f"Caso{n}_Extracto_FICTICIO.pdf",
+                mime="application/pdf", key=f"dp{n}", use_container_width=True)
+            st.download_button("Descargar libro Excel", xlsx,
+                file_name=f"Caso{n}_Libro_FICTICIO.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key=f"dx{n}", use_container_width=True)
+    st.divider()
+    st.info("El OCR será un complemento futuro, no forma parte de esta demo.")
+
+tab_inicio, tab_docs, tab_concilia, tab_informe = st.tabs(
+    ["01 · Resumen", "02 · Documentos", "03 · Conciliación", "04 · Informe"])
+
+with tab_docs:
+    st.subheader("Importar extracto bancario y libro banco")
+    st.write("Los documentos deben representar la misma cuenta. El formato PDF admitido "
+             "por este MVP es el que generan los ejemplos.")
+    a, b = st.columns(2)
+    with a:
+        archivo_b = st.file_uploader("Extracto bancario (PDF)", type=["pdf"], key="extracto")
+    with b:
+        archivo_l = st.file_uploader("Libro banco (Excel)", type=["xlsx"], key="libro")
+    if not archivo_b or not archivo_l:
+        st.info("Descargá un par ficticio desde la barra lateral y cargá ambos documentos.")
+
+mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
+pares, errores, saldos_errores = [], [], []
+compatible, mensaje_cuenta = False, ""
+if archivo_b and archivo_l:
+    file_id = hashlib.sha256(archivo_b.getvalue() + b"IMI-CONCILIA" +
+                              archivo_l.getvalue()).hexdigest()
+    if file_id != st.session_state.documentos_id:
+        st.session_state.documentos_id = file_id
+        st.session_state.revisiones = {}
+        st.session_state.pop("editor_revisiones", None)
+    try:
+        mov_b, meta_b = leer_pdf(archivo_b.getvalue())
+        mov_l, meta_l = leer_libro_xlsx(archivo_l.getvalue())
+        compatible, mensaje_cuenta = comprobar_cuentas(meta_b, meta_l)
+        if not compatible:
+            errores.append(mensaje_cuenta)
+        elif not mov_b or not mov_l:
+            errores.append("Los documentos deben incluir movimientos para comparar.")
+        elif not meta_l.get("saldo_coherente", True):
+            errores.append("El saldo final del libro no coincide con su suma de movimientos.")
+        else:
+            periodos_b = {(m.fecha.year, m.fecha.month) for m in mov_b}
+            periodos_l = {(m.fecha.year, m.fecha.month) for m in mov_l}
+            if len(periodos_b) != 1 or len(periodos_l) != 1 or periodos_b != periodos_l:
+                errores.append("Los documentos no corresponden al mismo mes y año.")
+            else:
+                pares = conciliar(mov_b, mov_l)
+                _, _, saldos_errores = saldos_extracto(mov_b)
+    except Exception as e:
+        errores.append(str(e))
+
+with tab_docs:
+    for e in errores:
+        st.error(e)
+    if mov_b and mov_l:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Movimientos extracto", len(mov_b))
+        c2.metric("Movimientos libro", len(mov_l))
+        c3.metric("Cuentas compatibles", "Sí" if compatible else "No")
+        if not errores:
+            st.success(mensaje_cuenta)
+
+with tab_concilia:
+    st.subheader("Resultados de conciliación")
+    if not archivo_b or not archivo_l:
+        st.info("Primero cargá los dos archivos en la pestaña Documentos.")
+    elif errores:
+        st.error("No se puede conciliar. Revisá los documentos y los avisos de Documentos.")
+    elif pares:
+        estados = {x: sum(p["estado"] == x for p in pares) for x in
+                   ("Conciliado exacto", "Revisar fecha", "Revisar importe",
+                    "Pendiente banco", "Pendiente libro")}
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Exactos", estados["Conciliado exacto"])
+        c2.metric("Sugerencias", estados["Revisar fecha"]+estados["Revisar importe"])
+        c3.metric("Pendientes banco", estados["Pendiente banco"])
+        c4.metric("Pendientes libro", estados["Pendiente libro"])
+        if saldos_errores:
+            st.error("Revisar cadena de saldos: " + ", ".join(saldos_errores))
+        else:
+            st.success("Cadena de saldos del extracto consistente.")
+        todos = []
+        for p in pares:
+            b, l = p["banco"], p["libro"]
+            todos.append({
+                "ID": p["id"], "Resultado": p["estado"],
+                "Banco: fecha": b.fecha.strftime("%d/%m/%Y") if b else "",
+                "Banco: importe": float(b.importe) if b else None,
+                "Libro: fecha": l.fecha.strftime("%d/%m/%Y") if l else "",
+                "Libro: importe": float(l.importe) if l else None,
+                "Diferencia": float(p["diferencia"]) if p["diferencia"] is not None else None,
+                "Acción": p["observacion"],
+            })
+        filtro = st.selectbox("Filtrar", ["Todos", "Sólo exactos", "Sólo diferencias y pendientes"])
+        mostrar = [x for x in todos if filtro == "Todos" or
+                   (filtro == "Sólo exactos" and x["Resultado"] == "Conciliado exacto") or
+                   (filtro == "Sólo diferencias y pendientes" and x["Resultado"] != "Conciliado exacto")]
+        st.dataframe(pd.DataFrame(mostrar), hide_index=True, use_container_width=True)
+        revisar = [p for p in pares if p["revision"]]
+        st.markdown("#### Revisión operativa")
+        if revisar:
+            registros = []
+            for p in revisar:
+                r = st.session_state.revisiones.get(p["id"], {})
+                registros.append({"ID":p["id"], "Estado":p["estado"],
+                                  "Revisión":r.get("decision","Pendiente"),
+                                  "Observaciones":r.get("comentario","")})
+            editado = st.data_editor(pd.DataFrame(registros),
+                hide_index=True, use_container_width=True, key="editor_revisiones",
+                disabled=["ID","Estado"],
+                column_config={
+                    "Revisión": st.column_config.SelectboxColumn(
+                        "Revisión", options=["Pendiente","Confirmado","Rechazado"],required=True),
+                    "Observaciones": st.column_config.TextColumn("Observaciones",max_chars=250)
+                })
+            for _, r in editado.iterrows():
+                st.session_state.revisiones[str(r["ID"])] = {
+                    "decision": str(r["Revisión"]),
+                    "comentario": "" if pd.isna(r["Observaciones"]) else str(r["Observaciones"])
+                }
+            faltan = sum(st.session_state.revisiones.get(p["id"],{}).get("decision","Pendiente")=="Pendiente" for p in revisar)
+            if faltan:
+                st.warning(f"{faltan} resultados aún requieren revisión.")
+        else:
+            st.success("No existen diferencias pendientes en este caso.")
+
+with tab_informe:
+    st.subheader("Informes preliminares")
+    if not pares:
+        st.info("Para generar informes, cargá primero un par de documentos compatible.")
+    else:
+        cuenta = str(meta_b.get("cuenta") or "")
+        periodo = mov_b[0].fecha.strftime("%m/%Y")
+        meta = {"banco":"Banco de Corrientes", "periodo":periodo,
+                "cuenta_oculta":"****"+cuenta[-4:] if cuenta else "No verificada",
+                "extracto":archivo_b.name, "libro":archivo_l.name}
+        xlsx = exportar_xlsx(preparar_hojas(pares, st.session_state.revisiones, meta))
+        pdf = exportar_pdf(pares, st.session_state.revisiones, meta)
+        c1,c2 = st.columns(2)
+        with c1:
+            st.download_button("Descargar conciliación Excel", xlsx,
+                file_name="IMI_Concilia_Borrador.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True, type="primary")
+        with c2:
+            st.download_button("Descargar informe PDF", pdf,
+                file_name="IMI_Concilia_Informe_Borrador.pdf",
+                mime="application/pdf", use_container_width=True)
+        st.caption("Documentos de trabajo sin aprobación ni firma institucional.")
+
+with tab_inicio:
+    c1, c2 = st.columns([1.45,1])
+    with c1:
+        st.subheader("¿Qué es IMI Concilia?")
+        st.write("Una herramienta para comparar movimientos del extracto bancario "
+                 "con registros del libro banco, detectar diferencias y documentar "
+                 "la revisión humana.")
+        st.markdown("""**Flujo de la demo**
+1. Descargar un extracto PDF y un libro Excel ficticios.
+2. Cargar ambos documentos.
+3. Ver resultados exactos, diferencias y pendientes.
+4. Revisar los movimientos observados.
+5. Exportar borradores en PDF y Excel.""")
+    with c2:
+        st.markdown("**Casos de prueba**")
+        st.success("Caso 1 · 6 conciliaciones exactas")
+        st.info("Caso 2 · Fecha, importe y pendientes")
+        st.info("Caso 3 · Diferencias y pendientes")
+        st.error("Caso 4 · Bloqueo por cuentas incompatibles")
+    st.markdown("**Próximas etapas:** OCR opcional, más formatos bancarios, "
+                "autenticación institucional y homologación para uso productivo.")
