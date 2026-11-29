@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="170" viewBox="0 0 830 170">
+<rect width="830" height="170" fill="#FFFFFF"/>
+<g transform="translate(16 15)">
+<rect x="10" y="8" width="92" height="118" rx="12" fill="none" stroke="#06585B" stroke-width="8"/>
+<path d="M29 41 H79 M29 58 H65 M29 75 H79" fill="none" stroke="#087C76" stroke-width="7" stroke-linecap="round"/>
+<circle cx="94" cy="90" r="31" fill="#D5ED49" stroke="#087C76" stroke-width="5"/>
+<path d="M80 90 L90 100 L108 79" fill="none" stroke="#06585B" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M149 27 V143" stroke="#087C76" stroke-width="3"/>
+<text x="180" y="84" fill="#06585B" font-size="65" font-family="Arial,sans-serif" font-weight="700">IMI Concilia</text>
+<circle cx="612" cy="71" r="8" fill="#B8D633"/>
+<text x="181" y="121" fill="#24635F" font-size="24" font-family="Arial,sans-serif">Gobierno de Corrientes · IMI · lab.IA</text>
+</svg>
