@@ -1,68 +1,63 @@
-# IMI Concilia — demo interactiva
+# IMI Concilia · Demo web
 
-**Gobierno de Corrientes · IMI · lab.IA · propuesta de identidad visual**
+**Gobierno de Corrientes · IMI · lab.IA**
 
-> **PROTOTIPO DE DEMOSTRACIÓN**. No es un sistema institucional homologado. No contiene conexiones con bancos, SIIF ni credenciales reales. Los números de cuenta y movimientos incluidos son **ficticios**. No cargar información real o reservada en la demo pública.
+> **PROTOTIPO DE DEMOSTRACIÓN**. La identificación gráfica es una propuesta, no un aval institucional oficial. Solo utilizar datos ficticios. No subir información financiera real, personal ni reservada a una demo pública.
 
-**IMI Concilia** es un MVP de conciliación bancaria asistida: compara un extracto PDF con un libro banco Excel y propone resultados para que una persona los revise.
+**IMI Concilia** compara movimientos de extractos bancarios PDF con un libro banco Excel y señala coincidencias, diferencias de fecha o importe y movimientos pendientes para su revisión. El MVP no se conecta a bancos ni a SIIF y no registra pagos, asientos ni aprobaciones oficiales.
 
-## ¿Qué permite probar?
+## Demo sin instalar Python
 
-- Subir un extracto bancario PDF digital compatible con el formato de ejemplo.
-- Subir un libro banco Excel con el formato institucional de once columnas.
-- Controlar si ambos documentos corresponden a la misma cuenta.
-- Identificar coincidencias exactas, posibles diferencias de fecha e importe, resultados ambiguos y pendientes.
-- Registrar confirmaciones, rechazos y observaciones del operador (solo durante la sesión).
-- Exportar un **borrador Excel** y un **informe PDF preliminar**; no se emiten aprobaciones contables.
+Este repositorio está preparado para desplegarse en **Streamlit Community Cloud**.
 
-### Casos de prueba incluidos
+1. Ingresar a https://share.streamlit.io y acceder con una cuenta vinculada a GitHub.
+2. Seleccionar **Create app → Yup, I have an app**.
+3. Repository: juancoulleri-pixel/imi-concilia-demo
+4. Branch: main
+5. Main file path: app.py
+6. Advanced settings → **Python 3.13**.
+7. Elegir un subdominio disponible y pulsar **Deploy**.
 
-| Caso | PDF + Excel | Resultado esperado |
-|---|---|---|
-| 1 · Cuenta 15 | `Caso1_...` | 6 coincidencias exactas |
-| 2 · Cuenta 16 | `Caso2_...` | 3 exactas, 1 revisar fecha, 1 revisar importe, 2 pendientes |
-| 3 · Cuenta 17 | `Caso3_...` | 3 exactas, 1 revisar importe, 2 pendientes |
-| 4 · Cuentas incompatibles | `Caso4_...` | Bloqueo: cuenta 16 vs. cuenta 15 |
+**El usuario final solo necesita un navegador.** No debe instalar Python. La dirección pública definitiva se obtiene después del despliegue y debe verificarse antes de compartirla.
 
-Los 8 archivos están en `ejemplos/` y también se descargan desde la barra lateral de la aplicación.
+## Cómo probarla
 
-## Abrir como demo pública desde cualquier navegador
+En la barra lateral de la demo se generan **cuatro pares de documentos completamente ficticios** para descargar y volver a cargar en la pestaña **Documentos**. No se almacenan en archivos binarios del repositorio; se generan en memoria mediante generar_demo.py.
 
-Se recomienda **Streamlit Community Cloud**. El visitante no instala Python ni ejecuta comandos. El servidor de Streamlit corre la aplicación y entrega una URL de tipo `https://...streamlit.app`.
+| Caso | Resultado esperado |
+| --- | --- |
+| 1 · Cuenta 15, exacto | 6 movimientos conciliados |
+| 2 · Cuenta 16, diferencias | 3 exactos, 1 revisar fecha, 1 revisar importe, 2 pendientes |
+| 3 · Cuenta 17, pendientes | 3 exactos, 1 revisar importe, 2 pendientes |
+| 4 · Cuentas diferentes | Bloqueo de conciliación |
 
-1. Crear un repositorio en GitHub y subir **el contenido de esta carpeta** a la raíz del repositorio. `app.py` y `requirements.txt` deben quedar en el nivel principal, no en una subcarpeta.
-2. Ir a https://share.streamlit.io y seleccionar **Create app** → **Yup, I have an app**.
-3. Seleccionar el repositorio, la rama `main` y el archivo principal **`app.py`**.
-4. En **Advanced settings**, seleccionar **Python 3.13**. La versión de Python del servidor se elige al desplegar.
-5. Elegir una URL, pulsar **Deploy** y compartir el enlace resultante. No incluir datos reales en una demo pública.
+El usuario puede revisar resultados, registrar observaciones y descargar dos **borradores no aprobados**: un Excel de movimientos y un informe PDF.
 
-No hay URL pública hasta que se realice el despliegue en Streamlit.
+## Estructura del proyecto
 
-## Ejecutar localmente (desarrolladores)
+- app.py: interfaz de usuario Streamlit.
+- core.py: lectura y control de cuentas y motor de conciliación.
+- generar_demo.py: creación en memoria de 4 pares PDF/Excel sintéticos.
+- reportes.py: exportación de borradores.
+- assets/logo.svg: logotipo vectorial propuesto.
+- requirements.txt: dependencias necesarias.
+- .python-version: versión recomendada de Python.
+- .streamlit/config.toml: configuración visual.
+- .github/workflows/tests.yml: pruebas automáticas en GitHub Actions.
+- tests/test_demo.py: validación de lectura, conciliación y reportes.
 
-Este MVP se preparó y probó en **Python 3.13**. No se garantiza compatibilidad con todas las versiones de Python; por ejemplo, ciertas versiones nuevas pueden carecer de paquetes precompilados de `pandas`.
+## Ejecutar localmente con Python 3.13
 
-En Windows (PowerShell):
+En PowerShell:
 
-```powershell
+~~~powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m streamlit run app.py
-```
+~~~
 
-Abrir `http://localhost:8501`.
+Abrir http://localhost:8501.
 
-## Archivos del repositorio
+## Límites de esta versión
 
-- `app.py`: interfaz de Streamlit.
-- `core.py`: lectura de archivos, validación de cuentas y motor de conciliación.
-- `reportes.py`: exportación de borradores PDF y Excel.
-- `ejemplos/`: cuatro pares de documentos ficticios para cargar.
-- `assets/`: logo propuesto.
-- `.streamlit/config.toml`: paleta del MVP y límite de carga.
-- `.github/workflows/tests.yml`: prueba automática básica con Python 3.13.
-- `tests/`: pruebas unitarias del motor.
-
-## Futuras fases
-
-El reconocimiento óptico de comprobantes (**OCR**) es una funcionalidad complementaria futura. También quedan pendientes adaptadores de PDF para otros formatos bancarios, autenticación institucional, trazabilidad de auditoría y validación para uso productivo.
+El lector PDF es compatible con el **formato digital de los documentos de prueba** y no garantiza compatibilidad universal con extractos de otros bancos. El motor no debe utilizarse como conciliación definitiva sin validación. La revisión queda en la sesión actual, sin persistencia centralizada. El OCR de comprobantes queda fuera del MVP principal, reservado para una fase futura.
