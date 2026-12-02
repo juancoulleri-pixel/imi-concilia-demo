@@ -1,5 +1,6 @@
 """IMI Concilia — demo web: todos los datos de ejemplo son ficticios."""
 from pathlib import Path
+from io import BytesIO
 import hashlib
 import streamlit as st
 import pandas as pd
@@ -7,6 +8,7 @@ import pandas as pd
 from core import (leer_pdf, leer_libro_xlsx, conciliar, comprobar_cuentas,
                   saldos_extracto, cuenta_normalizada)
 from generar_demo import crear_casos
+from catalogo_bancos import catalogo_bancos, detectar_banco
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 
 ROOT = Path(__file__).resolve().parent
@@ -66,6 +68,15 @@ with tab_docs:
     st.subheader("Importar extracto bancario y libro banco")
     st.write("Los documentos deben representar la misma cuenta. El formato PDF admitido "
              "por este MVP es el que generan los ejemplos.")
+    bancos_ar = catalogo_bancos()
+    opciones_banco = ["Detectar automáticamente"] + [
+        f'{b["codigo"]} · {b["nombre"]}' for b in bancos_ar
+    ]
+    banco_opcion = st.selectbox(
+        "Entidad bancaria del extracto (padrón BCRA · agosto 2026)",
+        opciones_banco, help="El banco puede detectarse automáticamente o seleccionarse para revisión."
+    )
+    codigo_elegido = None if banco_opcion == "Detectar automáticamente" else banco_opcion[:3]
     a, b = st.columns(2)
     with a:
         archivo_b = st.file_uploader("Extracto bancario (PDF)", type=["pdf"], key="extracto")
@@ -74,6 +85,27 @@ with tab_docs:
     if not archivo_b or not archivo_l:
         st.info("Descargá un par ficticio desde la barra lateral y cargá ambos documentos.")
 
+banco_detectado = {"estado": "no_identificado", "codigo": None,
+                  "nombre": None, "detalle": ""}
+if archivo_b:
+    try:
+        import pdfplumber
+        with pdfplumber.open(BytesIO(archivo_b.getvalue())) as pdf:
+            cabecera = pdf.pages[0].extract_text() or "" if pdf.pages else ""
+        banco_detectado = detectar_banco(cabecera)
+    except Exception as error_banco:
+        banco_detectado["detalle"] = f"No pudo leerse la cabecera: {error_banco}"
+    with tab_docs:
+        if banco_detectado["estado"] == "identificado":
+            st.success(f'Banco identificado: {banco_detectado["nombre"]} '
+                       f'({banco_detectado["codigo"]}). '
+                       f'{banco_detectado["detalle"]}')
+        elif banco_detectado["estado"] == "conflicto":
+            st.error(banco_detectado["detalle"])
+        else:
+            st.warning(banco_detectado["detalle"] + " Seleccioná el banco manualmente.")
+        st.caption("La identificación del banco no garantiza compatibilidad con su formato de extracto. "
+                   "La lectura de movimientos sigue limitada al formato admitido por el MVP.")
 mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
 pares, errores, saldos_errores = [], [], []
 compatible, mensaje_cuenta = False, ""
@@ -84,6 +116,10 @@ if archivo_b and archivo_l:
         st.session_state.documentos_id = file_id
         st.session_state.revisiones = {}
         st.session_state.pop("editor_revisiones", None)
+    if banco_detectado["estado"] == "conflicto":
+        errores.append("Entidad bancaria: evidencia contradictoria en la cabecera.")
+    if codigo_elegido and banco_detectado["codigo"] and codigo_elegido != banco_detectado["codigo"]:
+        errores.append("El banco seleccionado no coincide con el banco detectado en el extracto.")
     try:
         mov_b, meta_b = leer_pdf(archivo_b.getvalue())
         mov_l, meta_l = leer_libro_xlsx(archivo_l.getvalue())
@@ -187,7 +223,10 @@ with tab_informe:
     else:
         cuenta = str(meta_b.get("cuenta") or "")
         periodo = mov_b[0].fecha.strftime("%m/%Y")
-        meta = {"banco":"Banco de Corrientes", "periodo":periodo,
+        banco_informe = (banco_detectado.get("nombre") or
+                         next((b["nombre"] for b in bancos_ar if b["codigo"] == codigo_elegido),
+                              "Entidad sin verificar"))
+        meta = {"banco":banco_informe, "periodo":periodo,
                 "cuenta_oculta":"****"+cuenta[-4:] if cuenta else "No verificada",
                 "extracto":archivo_b.name, "libro":archivo_l.name}
         xlsx = exportar_xlsx(preparar_hojas(pares, st.session_state.revisiones, meta))
