@@ -74,12 +74,28 @@ Se propone utilizar JEV para **clasificación acotada** de documentos, selecció
 
 La demo pública vigente es solo para datos ficticios. Los expedientes institucionales se procesarán en infraestructura privada o local autorizada, con acceso restringido, retención definida y registro de auditoría.
 
-## Estado de esta rama
+## Estado de esta rama (02/12/2026)
 
-- [x] Catálogo de los 60 bancos de la nómina BCRA agosto de 2026.
-- [x] Identificación preliminar de entidad y selector en el frontend.
-- [ ] Lectura y validación de múltiples formatos de extractos bancarios reales.
-- [ ] Módulo de carga documental y OCR.
-- [ ] Extracción estructurada con evidencia y clasificación de pagos.
-- [ ] Generación/exportación del libro banco desde expedientes.
-- [ ] Integración con JEV y evaluación comparativa.
+- [x] Padrón de 60 bancos (BCRA, agosto de 2026) e identificación preliminar por cabecera/CBU.
+- [x] Selector bancario y advertencias ante bancos conflictivos.
+- [x] Importación de extractos CSV y XLSX con campos reconocibles (fecha, concepto, importe o débito/crédito).
+- [x] Lectura de expedientes PDF digital, DOCX, XLSX, CSV, TXT, JPG, PNG y TIFF.
+- [x] OCR opcional para PDF escaneado e imágenes mediante Tesseract español.
+- [x] Extracción preliminar por reglas de fecha de ejecución, importe, referencia, expediente y cuenta.
+- [x] Alertas de documentos no ejecutados y de duplicados, sin aprobación automática.
+- [x] Validación humana y exportación a XLSX de borrador del libro banco con segunda hoja de trazabilidad.
+- [x] Documentos de prueba ficticios para descargar y cargar.
+- [x] Tests automáticos de proceso documental, exportación y reconocimiento tabular.
+- [ ] Adaptar PDFs reales de Banco Corrientes y Banco Nación; luego incorporar lectores específicos por otros bancos.
+- [ ] Incorporar un modelo inteligente de extracción y evaluar exactitud frente a las reglas.
+- [ ] Conectar JEV cuando se verifiquen su API real, credenciales y disponibilidad del servicio.
+- [ ] Calibrar la generación de libro con documentación institucional anonimizada y validación de Alberto.
+- [ ] Endurecer almacenamiento, trazabilidad de aprobaciones, perfiles y seguridad institucional para uso real.
+
+### Restricciones
+
+El sistema procesa una propuesta de operación por página o documento lógico. No interpreta todavía múltiples asientos en una sola página. Requiere identificación explícita de ejecución para proponer un movimiento; no deduce pagos desde órdenes de pago o facturas. El OCR puede fallar en escaneos deteriorados. El usuario debe corroborar los datos y nunca cargar información real en la demo pública.
+
+### Ejecución de OCR
+
+En Windows se instala Tesseract OCR y el idioma español por separado; `pytesseract` es solo la interfaz Python. En Streamlit Community Cloud el archivo `packages.txt` solicita `tesseract-ocr` y `tesseract-ocr-spa`; esto requiere validar efectivamente el despliegue del entorno y permisos.
