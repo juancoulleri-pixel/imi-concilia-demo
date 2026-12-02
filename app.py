@@ -10,6 +10,7 @@ from core import (leer_pdf, leer_libro_xlsx, conciliar, comprobar_cuentas,
 from generar_demo import crear_casos, generar_expedientes_ficticios
 from catalogo_bancos import catalogo_bancos, detectar_banco
 from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
+from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 
 ROOT = Path(__file__).resolve().parent
@@ -68,8 +69,8 @@ tab_inicio, tab_docs, tab_concilia, tab_informe, tab_expedientes = st.tabs(
 
 with tab_docs:
     st.subheader("Importar extracto bancario y libro banco")
-    st.write("Los documentos deben representar la misma cuenta. El formato PDF admitido "
-             "por este MVP es el que generan los ejemplos.")
+    st.write("Los documentos deben representar la misma cuenta. Se aceptan PDF del formato de "
+             "ejemplo y CSV/XLSX con encabezados reconocibles; otros PDF requieren adaptadores específicos.")
     bancos_ar = catalogo_bancos()
     opciones_banco = ["Detectar automáticamente"] + [
         f'{b["codigo"]} · {b["nombre"]}' for b in bancos_ar
@@ -81,7 +82,7 @@ with tab_docs:
     codigo_elegido = None if banco_opcion == "Detectar automáticamente" else banco_opcion[:3]
     a, b = st.columns(2)
     with a:
-        archivo_b = st.file_uploader("Extracto bancario (PDF)", type=["pdf"], key="extracto")
+        archivo_b = st.file_uploader("Extracto bancario (PDF, CSV o Excel)", type=["pdf", "csv", "xlsx"], key="extracto")
     with b:
         archivo_l = st.file_uploader("Libro banco (Excel)", type=["xlsx"], key="libro")
     if not archivo_b or not archivo_l:
@@ -91,9 +92,12 @@ banco_detectado = {"estado": "no_identificado", "codigo": None,
                   "nombre": None, "detalle": ""}
 if archivo_b:
     try:
-        import pdfplumber
-        with pdfplumber.open(BytesIO(archivo_b.getvalue())) as pdf:
-            cabecera = pdf.pages[0].extract_text() or "" if pdf.pages else ""
+        if archivo_b.name.lower().endswith(".pdf"):
+            import pdfplumber
+            with pdfplumber.open(BytesIO(archivo_b.getvalue())) as pdf:
+                cabecera = (pdf.pages[0].extract_text() or "") if pdf.pages else ""
+        else:
+            cabecera = cabecera_extracto(archivo_b.name, archivo_b.getvalue())
         banco_detectado = detectar_banco(cabecera)
     except Exception as error_banco:
         banco_detectado["detalle"] = f"No pudo leerse la cabecera: {error_banco}"
@@ -106,8 +110,8 @@ if archivo_b:
             st.error(banco_detectado["detalle"])
         else:
             st.warning(banco_detectado["detalle"] + " Seleccioná el banco manualmente.")
-        st.caption("La identificación del banco no garantiza compatibilidad con su formato de extracto. "
-                   "La lectura de movimientos sigue limitada al formato admitido por el MVP.")
+        st.caption("La identificación del banco no garantiza compatibilidad con el formato del extracto. "
+                   "Para CSV/XLSX se requieren columnas reconocibles; para PDF, un adaptador específico.")
 mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
 pares, errores, saldos_errores = [], [], []
 compatible, mensaje_cuenta = False, ""
@@ -123,7 +127,10 @@ if archivo_b and archivo_l:
     if codigo_elegido and banco_detectado["codigo"] and codigo_elegido != banco_detectado["codigo"]:
         errores.append("El banco seleccionado no coincide con el banco detectado en el extracto.")
     try:
-        mov_b, meta_b = leer_pdf(archivo_b.getvalue())
+        if archivo_b.name.lower().endswith(".pdf"):
+            mov_b, meta_b = leer_pdf(archivo_b.getvalue())
+        else:
+            mov_b, meta_b = leer_extracto_tabular(archivo_b.name, archivo_b.getvalue())
         mov_l, meta_l = leer_libro_xlsx(archivo_l.getvalue())
         compatible, mensaje_cuenta = comprobar_cuentas(meta_b, meta_l)
         if not compatible:
