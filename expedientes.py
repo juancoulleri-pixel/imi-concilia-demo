@@ -181,6 +181,10 @@ def extraer_candidato(texto, nombre, pagina, digest, metodo="texto"):
 def procesar_archivos(archivos, usar_ocr=False):
     """archivos: secuencia (nombre, bytes). Ningún registro se valida solo."""
     resultados, avisos, vistos_archivos, vistos_operaciones = [], [], set(), set()
+    if len(archivos) > 15:
+        raise ValueError("Se admiten como máximo 15 documentos por lote.")
+    if sum(len(data) for _nombre, data in archivos) > 55 * 1024 * 1024:
+        raise ValueError("El lote supera el límite de 55 MB.")
     for nombre, data in archivos:
         digest = sha256(data).hexdigest()
         repetido = digest in vistos_archivos
