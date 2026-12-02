@@ -49,7 +49,7 @@ RE_EXPEDIENTE = re.compile(
 RE_CONCEPTO = re.compile(
     r"(?:CONCEPTO|DETALLE|MOTIVO)\s*(?::|-)\s*([^\r\n]{3,180})", re.I)
 RE_CUENTA = re.compile(
-    r"(?:CUENTA\s+(?:N[º°O.]?|BANCARIA)|CTA\.?\s*N[º°O.]?)\s*"
+    r"(?:CUENTA(?:\s+(?:N[º°O.]?|BANCARIA))?|CTA\.?\s*(?:N[º°O.]?)?)\s*"
     r"(?::|-)?\s*([0-9][0-9\-/ ]{6,35})", re.I)
 
 
