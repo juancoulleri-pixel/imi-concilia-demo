@@ -326,8 +326,11 @@ with tab_expedientes:
                 str(usar_ocr).encode("ascii")
             ).hexdigest()[:16]
             with st.spinner("Leyendo documentos y buscando evidencia de pago..."):
-                candidatos, avisos = procesar_archivos(
-                    [(d.name, d.getvalue()) for d in docs_exp], usar_ocr=usar_ocr)
+                try:
+                    candidatos, avisos = procesar_archivos(
+                        [(d.name, d.getvalue()) for d in docs_exp], usar_ocr=usar_ocr)
+                except ValueError as error_lote:
+                    candidatos, avisos = [], [str(error_lote)]
             for aviso in avisos:
                 st.warning(aviso)
             if candidatos:
