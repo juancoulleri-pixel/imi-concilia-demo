@@ -1,12 +1,16 @@
 """IMI Concilia — demo web: todos los datos de ejemplo son ficticios."""
 from pathlib import Path
+from io import BytesIO
 import hashlib
 import streamlit as st
 import pandas as pd
 
 from core import (leer_pdf, leer_libro_xlsx, conciliar, comprobar_cuentas,
                   saldos_extracto, cuenta_normalizada)
-from generar_demo import crear_casos
+from generar_demo import crear_casos, generar_expedientes_ficticios
+from catalogo_bancos import catalogo_bancos, detectar_banco
+from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
+from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 
 ROOT = Path(__file__).resolve().parent
@@ -57,23 +61,57 @@ with st.sidebar:
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key=f"dx{n}", use_container_width=True)
     st.divider()
-    st.info("El OCR será un complemento futuro, no forma parte de esta demo.")
+    st.info("La rama v3 incorpora OCR opcional de documentos, sujeto a configuración de Tesseract.")
 
-tab_inicio, tab_docs, tab_concilia, tab_informe = st.tabs(
-    ["01 · Resumen", "02 · Documentos", "03 · Conciliación", "04 · Informe"])
+tab_inicio, tab_docs, tab_concilia, tab_informe, tab_expedientes = st.tabs(
+    ["01 · Resumen", "02 · Documentos", "03 · Conciliación", "04 · Informe",
+     "05 · Generar libro banco"])
 
 with tab_docs:
     st.subheader("Importar extracto bancario y libro banco")
-    st.write("Los documentos deben representar la misma cuenta. El formato PDF admitido "
-             "por este MVP es el que generan los ejemplos.")
+    st.write("Los documentos deben representar la misma cuenta. Se aceptan PDF del formato de "
+             "ejemplo y CSV/XLSX con encabezados reconocibles; otros PDF requieren adaptadores específicos.")
+    bancos_ar = catalogo_bancos()
+    opciones_banco = ["Detectar automáticamente"] + [
+        f'{b["codigo"]} · {b["nombre"]}' for b in bancos_ar
+    ]
+    banco_opcion = st.selectbox(
+        "Entidad bancaria del extracto (padrón BCRA · agosto 2026)",
+        opciones_banco, help="El banco puede detectarse automáticamente o seleccionarse para revisión."
+    )
+    codigo_elegido = None if banco_opcion == "Detectar automáticamente" else banco_opcion[:3]
     a, b = st.columns(2)
     with a:
-        archivo_b = st.file_uploader("Extracto bancario (PDF)", type=["pdf"], key="extracto")
+        archivo_b = st.file_uploader("Extracto bancario (PDF, CSV o Excel)", type=["pdf", "csv", "xlsx"], key="extracto")
     with b:
         archivo_l = st.file_uploader("Libro banco (Excel)", type=["xlsx"], key="libro")
     if not archivo_b or not archivo_l:
         st.info("Descargá un par ficticio desde la barra lateral y cargá ambos documentos.")
 
+banco_detectado = {"estado": "no_identificado", "codigo": None,
+                  "nombre": None, "detalle": ""}
+if archivo_b:
+    try:
+        if archivo_b.name.lower().endswith(".pdf"):
+            import pdfplumber
+            with pdfplumber.open(BytesIO(archivo_b.getvalue())) as pdf:
+                cabecera = (pdf.pages[0].extract_text() or "") if pdf.pages else ""
+        else:
+            cabecera = cabecera_extracto(archivo_b.name, archivo_b.getvalue())
+        banco_detectado = detectar_banco(cabecera)
+    except Exception as error_banco:
+        banco_detectado["detalle"] = f"No pudo leerse la cabecera: {error_banco}"
+    with tab_docs:
+        if banco_detectado["estado"] == "identificado":
+            st.success(f'Banco identificado: {banco_detectado["nombre"]} '
+                       f'({banco_detectado["codigo"]}). '
+                       f'{banco_detectado["detalle"]}')
+        elif banco_detectado["estado"] == "conflicto":
+            st.error(banco_detectado["detalle"])
+        else:
+            st.warning(banco_detectado["detalle"] + " Seleccioná el banco manualmente.")
+        st.caption("La identificación del banco no garantiza compatibilidad con el formato del extracto. "
+                   "Para CSV/XLSX se requieren columnas reconocibles; para PDF, un adaptador específico.")
 mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
 pares, errores, saldos_errores = [], [], []
 compatible, mensaje_cuenta = False, ""
@@ -84,8 +122,15 @@ if archivo_b and archivo_l:
         st.session_state.documentos_id = file_id
         st.session_state.revisiones = {}
         st.session_state.pop("editor_revisiones", None)
+    if banco_detectado["estado"] == "conflicto":
+        errores.append("Entidad bancaria: evidencia contradictoria en la cabecera.")
+    if codigo_elegido and banco_detectado["codigo"] and codigo_elegido != banco_detectado["codigo"]:
+        errores.append("El banco seleccionado no coincide con el banco detectado en el extracto.")
     try:
-        mov_b, meta_b = leer_pdf(archivo_b.getvalue())
+        if archivo_b.name.lower().endswith(".pdf"):
+            mov_b, meta_b = leer_pdf(archivo_b.getvalue())
+        else:
+            mov_b, meta_b = leer_extracto_tabular(archivo_b.name, archivo_b.getvalue())
         mov_l, meta_l = leer_libro_xlsx(archivo_l.getvalue())
         compatible, mensaje_cuenta = comprobar_cuentas(meta_b, meta_l)
         if not compatible:
@@ -187,7 +232,10 @@ with tab_informe:
     else:
         cuenta = str(meta_b.get("cuenta") or "")
         periodo = mov_b[0].fecha.strftime("%m/%Y")
-        meta = {"banco":"Banco de Corrientes", "periodo":periodo,
+        banco_informe = (banco_detectado.get("nombre") or
+                         next((b["nombre"] for b in bancos_ar if b["codigo"] == codigo_elegido),
+                              "Entidad sin verificar"))
+        meta = {"banco":banco_informe, "periodo":periodo,
                 "cuenta_oculta":"****"+cuenta[-4:] if cuenta else "No verificada",
                 "extracto":archivo_b.name, "libro":archivo_l.name}
         xlsx = exportar_xlsx(preparar_hojas(pares, st.session_state.revisiones, meta))
@@ -225,3 +273,109 @@ with tab_inicio:
         st.error("Caso 4 · Bloqueo por cuentas incompatibles")
     st.markdown("**Próximas etapas:** OCR opcional, más formatos bancarios, "
                 "autenticación institucional y homologación para uso productivo.")
+
+
+with tab_expedientes:
+    st.subheader("Borrador del libro banco a partir de comprobantes")
+    st.write("Cargá documentos que acrediten pagos o ingresos efectivamente realizados. "
+             "El sistema extrae candidatos, conserva el documento de origen y exige "
+             "confirmación humana antes de generar el Excel.")
+    st.error("Esta función es experimental. En el sitio público cargá SOLO documentos "
+             "ficticios: NO subas expedientes, cuentas ni comprobantes institucionales reales.")
+    st.caption("No se registran pagos en SIIF ni se alteran datos bancarios. "
+               "Las facturas y órdenes de pago no acreditan una transferencia ejecutada.")
+    demo_exp = generar_expedientes_ficticios()
+    with st.expander("Descargar 3 documentos de prueba ficticios", expanded=True):
+        for name, contenido in demo_exp.items():
+            mime = ("application/pdf" if name.endswith(".pdf") else
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    if name.endswith(".docx") else "text/plain")
+            st.download_button(f"Descargar {name}", contenido,
+                               file_name=name, mime=mime, key="demo_exp_" + name)
+    confirmar = st.checkbox("Confirmo que voy a cargar solamente archivos ficticios",
+                            key="confirma_ficticios")
+    if confirmar:
+        docs_exp = st.file_uploader(
+            "Subir comprobantes o expedientes (varios archivos)",
+            type=sorted(e.lstrip(".") for e in EXTENSIONES),
+            accept_multiple_files=True, key="expedientes_archivos")
+        col_o, col_t = st.columns([1, 2])
+        with col_o:
+            usar_ocr = st.checkbox("Usar OCR para escaneos e imágenes", value=False,
+                                  key="expedientes_ocr")
+        with col_t:
+            st.caption("Para OCR se necesita Tesseract con el idioma español. "
+                       "Los PDF digitales y archivos Word no necesitan OCR.")
+        cuenta_expediente = st.text_input(
+            "Cuenta bancaria para el libro banco",
+            value="09900013142201607", key="cuenta_borrador",
+            help="Cuenta ficticia de la demostración; verificar cuenta antes del uso real.")
+        col_mes, col_anio, col_saldo = st.columns(3)
+        with col_mes:
+            mes_expediente = st.number_input("Mes", min_value=1, max_value=12,
+                                             value=5, step=1, key="mes_borrador")
+        with col_anio:
+            anio_expediente = st.number_input("Año", min_value=2020, max_value=2100,
+                                              value=2026, step=1, key="anio_borrador")
+        with col_saldo:
+            saldo_expediente = st.text_input(
+                "Saldo inicial (ARS)", value="1.200.000,00", key="saldo_borrador")
+        if docs_exp:
+            huella = hashlib.sha256(
+                b"".join(d.getvalue() + b"\0" for d in docs_exp) +
+                str(usar_ocr).encode("ascii")
+            ).hexdigest()[:16]
+            with st.spinner("Leyendo documentos y buscando evidencia de pago..."):
+                try:
+                    candidatos, avisos = procesar_archivos(
+                        [(d.name, d.getvalue()) for d in docs_exp], usar_ocr=usar_ocr)
+                except ValueError as error_lote:
+                    candidatos, avisos = [], [str(error_lote)]
+            for aviso in avisos:
+                st.warning(aviso)
+            if candidatos:
+                n_confirmados = sum(c["estado"] == "Respaldo de pago" for c in candidatos)
+                st.info(f"Se localizaron {len(candidatos)} registros candidatos. "
+                        f"{n_confirmados} tienen evidencia textual preliminar de ejecución. "
+                        "Ninguno está validado automáticamente.")
+                columnas = ["archivo", "pagina", "estado", "fecha", "importe",
+                            "referencia", "concepto", "expediente", "cuenta",
+                            "duplicado", "validar", "metodo", "hash", "evidencia"]
+                df = pd.DataFrame(candidatos)[columnas]
+                editados = st.data_editor(
+                    df, use_container_width=True, hide_index=True,
+                    key="edicion_exp_" + huella, num_rows="fixed",
+                    disabled=["archivo", "pagina", "estado", "duplicado", "metodo",
+                              "hash", "evidencia"],
+                    column_config={
+                        "validar": st.column_config.CheckboxColumn(
+                            "Validar", help="Solo para respaldos de pago; revisar evidencia."),
+                        "importe": st.column_config.TextColumn(
+                            "Importe con signo", help="Negativo: egreso; positivo: ingreso."),
+                        "evidencia": st.column_config.TextColumn("Texto de respaldo"),
+                        "duplicado": st.column_config.CheckboxColumn("Posible duplicado"),
+                    })
+                st.caption("El importe negativo representa un egreso. "
+                           "El operador puede corregir fecha, monto, referencia y concepto. "
+                           "Las operaciones no ejecutadas y los duplicados no son exportables.")
+                elegidos = [c for c in editados.to_dict("records") if c.get("validar", False)]
+                st.metric("Registros seleccionados para el borrador", len(elegidos))
+                if elegidos:
+                    try:
+                        archivo_generado = exportar_libro_banco(
+                            elegidos, cuenta_expediente, saldo_expediente,
+                            mes_expediente, anio_expediente)
+                        st.success("Borrador generado. Incluye hoja de trazabilidad "
+                                   "y puede volver a cargarse en Documentos.")
+                        st.download_button(
+                            "Descargar libro banco preliminar (Excel)",
+                            archivo_generado, file_name="IMI_Concilia_Libro_Banco_Borrador.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            type="primary", key="descarga_borrador_expedientes")
+                    except (ValueError, TypeError) as error:
+                        st.error(f"No se puede generar el libro: {error}")
+                else:
+                    st.info("Validá al menos una operación respaldada para habilitar la descarga.")
+            else:
+                st.info("No se identificaron operaciones ejecutadas. "
+                        "Revisá los documentos o probá activar OCR.")

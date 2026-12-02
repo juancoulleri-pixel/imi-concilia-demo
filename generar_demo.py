@@ -114,3 +114,51 @@ def crear_casos():
     for label, cb, cl, initial, bancos, libros in specs:
         result[label] = (_pdf(cb, bancos, initial), _libro(cl, libros, initial))
     return result
+
+
+def generar_expedientes_ficticios():
+    """Documentos de demostración para construir el libro banco sin datos reales."""
+    from docx import Document
+
+    pdf = BytesIO()
+    c = canvas.Canvas(pdf, pagesize=A4)
+    lineas = [
+        "COMPROBANTE FICTICIO - TRANSFERENCIA REALIZADA",
+        "Fecha de operacion: 04/05/2026",
+        "Importe: $ 75.000,00",
+        "Referencia: TRANSFER-0001",
+        "Expediente: 1000-2026-0001",
+        "Concepto: Insumos de oficina",
+        "Cuenta: 09900013142201607",
+        "SIN VALIDEZ BANCARIA",
+    ]
+    for i, texto in enumerate(lineas):
+        c.drawString(36, 790-i*28, texto)
+    c.save()
+    doc = Document()
+    doc.add_heading("COMPROBANTE FICTICIO - PAGO EFECTUADO", level=1)
+    for line in [
+        "Fecha de pago: 09/05/2026",
+        "Monto: $ 23.000,00",
+        "Referencia: TRANSFER-0002",
+        "Expediente: 1000-2026-0002",
+        "Concepto: Servicio de mantenimiento",
+        "Cuenta: 09900013142201607",
+        "SIN VALIDEZ BANCARIA",
+    ]:
+        doc.add_paragraph(line)
+    word = BytesIO()
+    doc.save(word)
+    factura = (
+        "FACTURA FICTICIA - ORDEN DE PAGO PENDIENTE\n"
+        "Fecha de emisión: 11/05/2026\n"
+        "Importe: $ 34.000,00\n"
+        "Expediente: 1000-2026-0003\n"
+        "Concepto: Servicios pendientes\n"
+        "NO ACREDITA PAGO EJECUTADO\n"
+    )
+    return {
+        "Comprobante_pago_1_FICTICIO.pdf": pdf.getvalue(),
+        "Comprobante_pago_2_FICTICIO.docx": word.getvalue(),
+        "Orden_pendiente_FICTICIA.txt": factura.encode("utf-8"),
+    }
