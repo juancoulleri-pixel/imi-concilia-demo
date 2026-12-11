@@ -14,5 +14,5 @@ jobs:
           python-version: '3.13'
           cache: 'pip'
       - run: python -m pip install -r requirements.txt pytest
-      - run: python -m compileall -q app.py core.py catalogo_bancos.py expedientes.py extractos_tabulares.py generar_demo.py reportes.py
+      - run: python -m compileall -q app.py core.py catalogo_bancos.py expedientes.py extractos_tabulares.py generar_demo.py reportes.py jev_client.py
       - run: python -m pytest -q tests
