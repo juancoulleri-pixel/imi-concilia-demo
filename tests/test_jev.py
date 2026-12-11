@@ -120,3 +120,42 @@ def test_probabilidad_invalida_se_rechaza():
 def test_requiere_token():
     with pytest.raises(JevError, match="JEV_AUTH_TOKEN"):
         evaluar_pendientes(_pares(), base_url="http://localhost:8005", token="")
+
+
+
+def test_caso_5_sigue_pendiente_y_jev_sugiere_sin_aprobar():
+    from core import leer_pdf, leer_libro_xlsx, conciliar
+    from generar_demo import crear_casos
+    from collections import Counter
+    casos = crear_casos()
+    nombre, (pdf, xlsx) = list(casos.items())[4]
+    assert "JEV" in nombre
+    banco, _ = leer_pdf(pdf)
+    libro, _ = leer_libro_xlsx(xlsx)
+    pares = conciliar(banco, libro)
+    assert dict(Counter(p["estado"] for p in pares)) == {
+        "Conciliado exacto": 1, "Pendiente banco": 1, "Pendiente libro": 2
+    }
+
+    def fake_jev(req, _timeout):
+        req_json = json.loads(req.data)
+        assert req_json["decisions"][0]["options"] == [
+            "NINGUNO", "L002", "L003"
+        ]
+        return json.dumps({
+            "decisions": {
+                "match_concilia": {
+                    "type": "choice", "selected": "L002",
+                    "probabilities": {"NINGUNO": 0.05, "L002": 0.85, "L003": 0.1}
+                }
+            },
+            "model": "simulacion-test",
+        }).encode()
+
+    salida = evaluar_pendientes(
+        pares, base_url="http://localhost:8005", token="token",
+        transport=fake_jev)
+    assert len(salida) == 1
+    assert salida[0]["libro_id"] == "L002"
+    assert pares[1]["estado"] == "Pendiente banco"
+    assert sum(p["estado"] == "Conciliado exacto" for p in pares) == 1
