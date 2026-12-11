@@ -2,6 +2,7 @@
 from pathlib import Path
 from io import BytesIO
 import hashlib
+import os
 import streamlit as st
 import pandas as pd
 
@@ -12,6 +13,7 @@ from catalogo_bancos import catalogo_bancos, detectar_banco
 from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
 from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
+from jev_client import JevError, evaluar_pendientes
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="IMI Concilia | Demo", page_icon="🏦", layout="wide")
@@ -47,6 +49,26 @@ if "revisiones" not in st.session_state:
     st.session_state.revisiones = {}
 if "documentos_id" not in st.session_state:
     st.session_state.documentos_id = None
+if "jev_resultados" not in st.session_state:
+    st.session_state.jev_resultados = None
+
+
+def obtener_config_jev():
+    """JEV inactivo por defecto; credenciales siempre del servidor."""
+    try:
+        valores = st.secrets
+        url = str(valores.get("JEV_BASE_URL", "") or "")
+        token = str(valores.get("JEV_AUTH_TOKEN", "") or "")
+        activo = valores.get("JEV_ENABLED", False)
+    except Exception:
+        url, token, activo = "", "", False
+    url = url or os.getenv("JEV_BASE_URL", "")
+    token = token or os.getenv("JEV_AUTH_TOKEN", "")
+    activo = str(activo).lower() in {"1", "true", "yes"} or (
+        os.getenv("JEV_ENABLED", "").strip().lower() in {"1", "true", "yes"}
+    )
+    return url, token, activo
+
 
 with st.sidebar:
     st.markdown("### Archivos ficticios para probar")
@@ -122,6 +144,8 @@ if archivo_b and archivo_l:
         st.session_state.documentos_id = file_id
         st.session_state.revisiones = {}
         st.session_state.pop("editor_revisiones", None)
+        st.session_state.jev_resultados = None
+        st.session_state.pop("editor_jev", None)
     if banco_detectado["estado"] == "conflicto":
         errores.append("Entidad bancaria: evidencia contradictoria en la cabecera.")
     if codigo_elegido and banco_detectado["codigo"] and codigo_elegido != banco_detectado["codigo"]:
@@ -224,6 +248,85 @@ with tab_concilia:
                 st.warning(f"{faltan} resultados aún requieren revisión.")
         else:
             st.success("No existen diferencias pendientes en este caso.")
+
+    if pares and not errores:
+        st.divider()
+        st.markdown("#### Análisis experimental con JEV")
+        st.caption("JEV propone posibles correspondencias SOLO para movimientos "
+                   "que siguen pendientes después del motor de reglas. "
+                   "No aprueba, modifica ni contabiliza operaciones.")
+        n_banco = sum(p["estado"] == "Pendiente banco" for p in pares)
+        n_libro = sum(p["estado"] == "Pendiente libro" for p in pares)
+        if not n_banco or not n_libro:
+            st.info("No hay operaciones pendientes de ambos lados que JEV deba comparar.")
+        else:
+            url_jev, token_jev, jev_activo = obtener_config_jev()
+            if not jev_activo:
+                st.info("La integración JEV está desactivada. Para utilizarla, configurar "
+                        "JEV_ENABLED, JEV_BASE_URL y JEV_AUTH_TOKEN en los secretos del "
+                        "servidor. El modo predeterminado es sin conexión.")
+            elif not url_jev or not token_jev:
+                st.error("JEV está activado, pero faltan URL o credenciales del servidor.")
+            else:
+                st.warning("Consultá JEV solo con información ficticia en esta demo. "
+                           "Se transmitirán fecha, importe, concepto y referencia de "
+                           "los movimientos candidatos. No se envían los archivos originales.")
+                if st.button("Consultar JEV sobre movimientos pendientes",
+                             type="secondary", key="consultar_jev"):
+                    try:
+                        with st.spinner("Consultando el motor de decisiones JEV..."):
+                            resultado_jev = evaluar_pendientes(
+                                pares, base_url=url_jev, token=token_jev,
+                                max_consultas=6)
+                        st.session_state.jev_resultados = {
+                            "archivos": st.session_state.documentos_id,
+                            "datos": resultado_jev,
+                        }
+                    except JevError as error_jev:
+                        st.session_state.jev_resultados = None
+                        st.error(f"No se pudieron obtener sugerencias de JEV: {error_jev}")
+                guardados = st.session_state.jev_resultados
+                if guardados and guardados.get("archivos") == st.session_state.documentos_id:
+                    resultados_jev = guardados["datos"]
+                    if resultados_jev:
+                        filas_jev = []
+                        for r in resultados_jev:
+                            filas_jev.append({
+                                "Banco": r["banco_id"],
+                                "Libro sugerido": r["libro_id"] or "NINGUNO",
+                                "Probabilidad JEV": (
+                                    f'{r["probabilidad_reportada"]:.1%}'
+                                    if r["probabilidad_reportada"] is not None else "No informada"
+                                ),
+                                "Conflicto": "Sí" if r["conflicto"] else "No",
+                                "Validación humana": "Pendiente",
+                                "Observaciones": "",
+                            })
+                        st.markdown("**Sugerencias de JEV para revisar**")
+                        st.caption("La probabilidad es la reportada por JEV; "
+                                   "NO ha sido calibrada como certeza contable.")
+                        st.data_editor(
+                            pd.DataFrame(filas_jev), hide_index=True,
+                            use_container_width=True, key="editor_jev",
+                            disabled=["Banco", "Libro sugerido", "Probabilidad JEV",
+                                      "Conflicto"],
+                            column_config={
+                                "Validación humana": st.column_config.SelectboxColumn(
+                                    "Validación humana",
+                                    options=["Pendiente", "Confirmada", "Rechazada"],
+                                    required=True
+                                ),
+                                "Observaciones": st.column_config.TextColumn(
+                                    "Observaciones", max_chars=250
+                                ),
+                            },
+                        )
+                        st.caption("Las validaciones JEV no alteran los resultados de "
+                                   "conciliación ni sus informes; son observaciones "
+                                   "experimentales de esta sesión.")
+                    else:
+                        st.info("Las reglas de preselección no encontraron "
+                                "candidatos para consultar a JEV.")
 
 with tab_informe:
     st.subheader("Informes preliminares")
