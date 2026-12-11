@@ -52,7 +52,7 @@ Respuesta esperada:
 }
 \`\`\`
 
-Los tests solo simulan el servidor HTTP; **no demuestran precisión ni que el servicio de Néstor esté respondiendo**.
+Los tests, incluido el Caso 5 de punta a punta, simulan el servidor HTTP; **no demuestran precisión ni que el servicio de Néstor esté respondiendo**.
 
 ## Configuración segura
 
@@ -76,7 +76,7 @@ El cliente forma la ruta completa \`<JEV_BASE_URL>/v1/decide\` y también acepta
 1. Tener JEV real corriendo y \`/health/ready\` disponible.
 2. Configurar las tres variables anteriores con URL/credenciales reales en el **servidor** de Streamlit.
 3. Ejecutar la app en un entorno de red autorizado.
-4. Subir un extracto y libro ficticios que dejen **pendientes en ambos lados**. Si todos los pares quedaron exactos, JEV no tiene trabajo que hacer.
+4. Descargar desde la barra lateral los dos archivos del **Caso 5 — JEV — Ambigüedad ficticia** y cargarlos en **02 · Documentos**. El resultado previo a JEV será: 1 exacto, 1 pendiente banco, 2 pendientes libro. Los casos 1–4 siguen disponibles.
 5. Ir a \`03 · Conciliación → Análisis experimental con JEV\`.
 6. Pulsar \`Consultar JEV sobre movimientos pendientes\`.
 7. Comparar las sugerencias con el resultado correcto y registrar si fueron aceptadas/rechazadas por el operador.
