@@ -90,3 +90,14 @@ La demo publicada desde `main` no incorpora estos cambios.
 **Límites pendientes:** no existen lectores para los PDF reales de los 60 bancos; no hay extracción con un modelo IA ni conexión real con JEV. Cada página o documento aporta como máximo una propuesta de operación; múltiples movimientos requieren parsers especializados. El sistema no debe elaborar un libro definitivo ni tratar órdenes de pago o facturas como pagos consumados.
 
 Especificación: [docs/ESPECIFICACION_V3.md](docs/ESPECIFICACION_V3.md).
+
+
+## Rama experimental JEV (feature/v3-jev-sugerencias)
+
+Partiendo de v3, esta rama incluye el módulo opcional \`jev_client.py\` y el nuevo **Caso 5 — JEV — Ambigüedad ficticia** (1 conciliación exacta, 1 operación bancaria pendiente y 2 movimientos candidatos de libro banco). El motor de reglas no decide entre ellos: JEV propone una respuesta \`choice\`, con \`NINGUNO\` como alternativa obligatoria.
+
+Para visualizarlo, desplegar otra aplicación desde la rama \`feature/v3-jev-sugerencias\` con \`app.py\`. La sección JEV se encuentra en **03 · Conciliación** después de importar el Caso 5.
+
+**Importante:** por defecto no hay conexión con JEV. Solo se habilita cuando el servidor tiene las variables \`JEV_ENABLED\`, \`JEV_BASE_URL\` y \`JEV_AUTH_TOKEN\` configuradas. Los tests con respuestas simuladas **no son una prueba de inferencia real**. No subir tokens al repositorio ni usar datos bancarios reales en Streamlit público.
+
+Leer [docs/INTEGRACION_JEV.md](docs/INTEGRACION_JEV.md) antes de activar JEV.

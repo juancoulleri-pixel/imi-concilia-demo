@@ -1,4 +1,4 @@
-"""Generación de 4 juegos completamente ficticios para probar IMI Concilia."""
+"""Generación de 5 juegos completamente ficticios para probar IMI Concilia."""
 from decimal import Decimal
 from io import BytesIO
 from reportlab.pdfgen import canvas
@@ -104,11 +104,24 @@ def crear_casos():
         ("19/05/2026", -12000, "4003", "PAGO SERVICIO Y"),
         ("23/05/2026", 5000, "4004", "REINTEGRO CAJA"),
     ]
+    # Caso adicional: un débito del banco compite con dos movimientos del libro.
+    # El motor de reglas no debe elegir arbitrariamente: queda para JEV + revisión.
+    banco_jev = [
+        ("03/05/2026", 200000, "6001", "ACRED PROGRAMA PRUEBA"),
+        ("10/05/2026", -75000, "6002", "PAGO MANTENIMIENTO"),
+    ]
+    libro_jev = [
+        banco_jev[0],
+        ("11/05/2026", -75000, "6002", "SERV MANTENIMIENTO"),
+        ("11/05/2026", -75000, "6003", "OTRO PAGO SIMULADO"),
+    ]
     specs = [
         ("Caso 1 - Exacto - Cuenta 15", "09900013142201507", "09900013142201507", 950000, caso1, caso1),
         ("Caso 2 - Diferencias - Cuenta 16", "09900013142201607", "09900013142201607", 1200000, banco2, libro2),
         ("Caso 3 - Pendientes - Cuenta 17", "09900013142201707", "09900013142201707", 780000, banco3, libro3),
         ("Caso 4 - Bloqueo por cuenta distinta", "09900013142201607", "09900013142201507", 640000, caso4, caso4),
+        ("Caso 5 - JEV - Ambiguedad ficticia", "09900013142201607", "09900013142201607",
+         600000, banco_jev, libro_jev),
     ]
     result = {}
     for label, cb, cl, initial, bancos, libros in specs:

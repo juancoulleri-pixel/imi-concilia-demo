@@ -17,13 +17,15 @@ def test_parseos():
 
 def test_casos_y_reportes():
     ejemplos = crear_casos()
-    assert len(ejemplos) == 4
+    assert len(ejemplos) == 5
     esperado = [
         {"Conciliado exacto":6},
         {"Conciliado exacto":3, "Revisar fecha":1, "Revisar importe":1,
          "Pendiente banco":1, "Pendiente libro":1},
         {"Conciliado exacto":3, "Revisar importe":1, "Pendiente banco":1,
          "Pendiente libro":1},
+        None,  # Caso 4 bloqueado por cuenta diferente.
+        {"Conciliado exacto":1, "Pendiente banco":1, "Pendiente libro":2},
     ]
     for idx, (_, (pdf, xlsx)) in enumerate(ejemplos.items()):
         banco, mb = leer_pdf(pdf)
