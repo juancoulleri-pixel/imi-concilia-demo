@@ -374,6 +374,7 @@ with tab_inicio:
         st.info("Caso 2 · Fecha, importe y pendientes")
         st.info("Caso 3 · Diferencias y pendientes")
         st.error("Caso 4 · Bloqueo por cuentas incompatibles")
+        st.warning("Caso 5 · Movimiento ambiguo para evaluación con JEV")
     st.markdown("**Próximas etapas:** OCR opcional, más formatos bancarios, "
                 "autenticación institucional y homologación para uso productivo.")
 
