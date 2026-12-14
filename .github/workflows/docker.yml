@@ -1,0 +1,40 @@
+name: Validar imagen Docker
+
+on:
+  push:
+    branches:
+      - release/v3-sin-jev
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - .dockerignore
+      - requirements.txt
+      - app.py
+      - expedientes.py
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+jobs:
+  docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir imagen Docker
+        run: docker build --tag imi-concilia:v3-sin-jev .
+      - name: Verificar que Streamlit responde
+        run: |
+          docker run -d --name imi-concilia-smoke -p 127.0.0.1:8501:8501 imi-concilia:v3-sin-jev
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8501/_stcore/health; then
+              echo "Streamlit responde correctamente"
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs imi-concilia-smoke
+          exit 1
+      - name: Verificar idioma español de Tesseract
+        run: docker exec imi-concilia-smoke tesseract --list-langs | grep -w spa
+      - name: Limpiar contenedor de prueba
+        if: always()
+        run: docker rm -f imi-concilia-smoke || true
