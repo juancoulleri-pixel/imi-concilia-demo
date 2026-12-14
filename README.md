@@ -90,3 +90,17 @@ La demo publicada desde `main` no incorpora estos cambios.
 **Límites pendientes:** no existen lectores para los PDF reales de los 60 bancos; no hay extracción con un modelo IA ni conexión real con JEV. Cada página o documento aporta como máximo una propuesta de operación; múltiples movimientos requieren parsers especializados. El sistema no debe elaborar un libro definitivo ni tratar órdenes de pago o facturas como pagos consumados.
 
 Especificación: [docs/ESPECIFICACION_V3.md](docs/ESPECIFICACION_V3.md).
+
+## Docker — v3 sin JEV
+
+Esta rama incluye `Dockerfile` y `compose.yaml` para ejecutar Streamlit con Python 3.13 y OCR Tesseract en español **sin instalar Python localmente**. Docker no conecta JEV.
+
+~~~powershell
+git clone --branch release/v3-sin-jev --single-branch https://github.com/juancoulleri-pixel/imi-concilia-demo.git
+cd imi-concilia-demo
+docker compose up --build -d
+~~~
+
+Abrir http://localhost:8501 en la PC. Para ver los registros, ejecutar `docker compose logs -f`; para apagar, `docker compose down`. El contenedor está asociado solo a 127.0.0.1 por seguridad.
+
+[Guía de Docker, OCR y despliegue privado](docs/DESPLIEGUE_DOCKER.md).
