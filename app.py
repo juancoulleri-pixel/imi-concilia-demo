@@ -294,6 +294,47 @@ with tab_docs:
             st.error("El libro contiene inconsistencias en la cadena de saldos. "
                      "Las coincidencias que se muestren son exploratorias: "
                      "NO constituyen conciliación contable aprobada.")
+        if meta_l.get("diagnostico_saldos"):
+            with st.expander("Ver filas e importes exactos de diferencias de saldo",
+                             expanded=True):
+                st.caption("Saldo esperado = saldo anterior + créditos "
+                           "- débitos - retenciones. Se muestra el cálculo "
+                           "según el orden original del libro; NO se corrige.")
+                st.dataframe(pd.DataFrame([
+                    {
+                        "Fila":d["fila"],"Fecha":d["fecha"],
+                        "Saldo anterior":float(d["saldo_previo"]),
+                        "Crédito":float(d["credito"]),
+                        "Débito":float(d["debito"]),
+                        "Retención":float(d["retencion"]),
+                        "Saldo esperado":float(d["saldo_esperado"]),
+                        "Saldo registrado":float(d["saldo_informado"]),
+                        "Diferencia":float(d["diferencia"]),
+                    } for d in meta_l["diagnostico_saldos"]
+                ]),hide_index=True,use_container_width=True)
+        if meta_l.get("asientos_intercalados_detalle"):
+            with st.expander("Fechas de otros períodos intercaladas"):
+                st.dataframe(pd.DataFrame([
+                    {"Fila":r["fila"],"Fecha":r["fecha"],
+                     "Débito":float(r["debito"]),
+                     "Crédito":float(r["credito"]),
+                     "Retención":float(r["retencion"])}
+                    for r in meta_l["asientos_intercalados_detalle"]
+                ]),hide_index=True,use_container_width=True)
+                st.warning("La fecha debe verificarse con el asiento original. "
+                           "No se modifica el libro ni se convierte en "
+                           "una transferencia pendiente.")
+        if meta_l.get("retenciones_detalle"):
+            with st.expander(
+                f'Listado de retenciones: '
+                f'{len(meta_l["retenciones_detalle"])} registros'):
+                st.dataframe(pd.DataFrame([
+                    {"Fila":r["fila"],"Fecha":r["fecha"],
+                     "Retención (ARS)":float(r["importe"])}
+                    for r in meta_l["retenciones_detalle"]
+                ]),hide_index=True,use_container_width=True)
+                st.caption("Las retenciones afectan el saldo del libro, "
+                           "pero no se cuentan como transferencias bancarias.")
     for e in errores:
         st.error(e)
     if mov_b and mov_l:
@@ -708,9 +749,9 @@ with tab_concilia:
         # y casos complementarios. El motor original no se modifica.
         restantes = pendientes_efectivos(pares_actualizados)
         st.markdown("#### Qué movimientos siguen pendientes")
-        st.caption("Estos son los movimientos que no tienen correspondencia "
-                   "después de las agrupaciones validadas. El listado original "
-                   "del motor de reglas no se altera.")
+        st.caption("Se excluyen los movimientos vinculados mediante "
+                   "agrupaciones y revisiones complementarias verificadas. "
+                   "No se modifican los movimientos originales.")
         st.markdown(
             f'**Solo en extracto bancario: {len(restantes["banco"])}**'
         )
@@ -759,6 +800,9 @@ with tab_concilia:
             use_container_width=True)
         revisar = [p for p in pares_actualizados if p["revision"]]
         st.markdown("#### Revisión operativa")
+        st.caption("Las anotaciones de esta grilla NO concilian movimientos. "
+                   "Los cambios de estado contable se registran exclusivamente "
+                   "en los formularios de grupos y casos complementarios.")
         if revisar:
             registros = []
             for p in revisar:
@@ -817,7 +861,11 @@ with tab_informe:
             agrupaciones=grupos,
             revisiones_agrupadas=st.session_state.revisiones_grupos,
             historial_agrupaciones=st.session_state.historial_grupos,
-            compensaciones=compensaciones)
+            compensaciones=compensaciones,
+            casos_complementarios=casos_complementarios,
+            revisiones_casos=st.session_state.revisiones_casos,
+            historial_casos=st.session_state.historial_casos,
+            diagnostico_libro=meta_l)
         evidencia_cotejo = None
         if (MODO_PRIVADO and
                 st.session_state.get("nomina_documentos_id") ==
@@ -839,7 +887,10 @@ with tab_informe:
             agrupaciones=grupos,
             revisiones_agrupadas=st.session_state.revisiones_grupos,
             cotejo_nomina=evidencia_cotejo,
-            compensaciones=compensaciones)
+            compensaciones=compensaciones,
+            casos_complementarios=casos_complementarios,
+            revisiones_casos=st.session_state.revisiones_casos,
+            diagnostico_libro=meta_l)
         c1,c2 = st.columns(2)
         with c1:
             st.download_button("Descargar conciliación Excel", xlsx,
