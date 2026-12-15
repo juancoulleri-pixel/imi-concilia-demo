@@ -14,6 +14,9 @@ from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
 from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 from formatos_reales import leer_extracto_pdf, leer_libro_auto, sugerir_agrupaciones
+from nominas import (NominaError, extraer_nomina, buscar_paginas_candidatas,
+                     comparar_grupo, leer_monto_manual,
+                     preparar_hojas_cotejo, exportar_pdf_cotejo)
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
                                   pendientes_detallados, estados_conciliados,
@@ -82,9 +85,9 @@ with st.sidebar:
     st.divider()
     st.info("La rama v3 incorpora OCR opcional de documentos, sujeto a configuración de Tesseract.")
 
-tab_inicio, tab_docs, tab_concilia, tab_informe, tab_expedientes = st.tabs(
+tab_inicio, tab_docs, tab_concilia, tab_informe, tab_expedientes, tab_nominas = st.tabs(
     ["01 · Resumen", "02 · Documentos", "03 · Conciliación", "04 · Informe",
-     "05 · Generar libro banco"])
+     "05 · Generar libro banco", "06 · Expediente y nómina"])
 
 with tab_docs:
     st.subheader("Importar extracto bancario y libro banco")
@@ -537,15 +540,32 @@ with tab_informe:
         meta = {"banco":banco_informe, "periodo":periodo,
                 "cuenta_oculta":"****"+cuenta[-4:] if cuenta else "No verificada",
                 "extracto":archivo_b.name, "libro":archivo_l.name}
-        xlsx = exportar_xlsx(preparar_hojas(
+        hojas_informe = preparar_hojas(
             pares, st.session_state.revisiones, meta,
             agrupaciones=grupos,
             revisiones_agrupadas=st.session_state.revisiones_grupos,
-            historial_agrupaciones=st.session_state.historial_grupos))
+            historial_agrupaciones=st.session_state.historial_grupos)
+        evidencia_cotejo = None
+        if (MODO_PRIVADO and
+                st.session_state.get("nomina_documentos_id") ==
+                st.session_state.documentos_id):
+            evidencia_cotejo = st.session_state.get("nomina_cotejo")
+            filas_nomina = st.session_state.get("nomina_filas_corregidas")
+            if evidencia_cotejo and filas_nomina:
+                hojas_informe.update(preparar_hojas_cotejo(
+                    evidencia_cotejo, filas_nomina,
+                    st.session_state.get("nomina_archivo_nombre", ""),
+                    st.session_state.get("nomina_paginas_leidas", []),
+                    st.session_state.get("nomina_revisado", False)))
+                st.caption("El Excel incluirá el cotejo documental de nómina "
+                           "y sus diferencias; nunca constituye certificación "
+                           "de los pagos individuales.")
+        xlsx = exportar_xlsx(hojas_informe)
         pdf = exportar_pdf(
             pares, st.session_state.revisiones, meta,
             agrupaciones=grupos,
-            revisiones_agrupadas=st.session_state.revisiones_grupos)
+            revisiones_agrupadas=st.session_state.revisiones_grupos,
+            cotejo_nomina=evidencia_cotejo)
         c1,c2 = st.columns(2)
         with c1:
             st.download_button("Descargar conciliación Excel", xlsx,
@@ -690,3 +710,245 @@ with tab_expedientes:
             else:
                 st.info("No se identificaron operaciones ejecutadas. "
                         "Revisá los documentos o probá activar OCR.")
+
+
+
+with tab_nominas:
+    st.subheader("Cotejo de pagos masivos con expediente administrativo")
+    st.write("Adjuntá un expediente escaneado y seleccioná las páginas de "
+             "la nómina. El OCR local extrae **solo importes** y su página; "
+             "no registra nombres, CUIL, DNI ni CBU. Los resultados deben "
+             "revisarse antes de compararlos con las transferencias.")
+    if not MODO_PRIVADO:
+        st.error("La lectura de expedientes institucionales está DESHABILITADA "
+                 "en la demo pública. Usá únicamente una instalación privada "
+                 "autorizada para esta evaluación.")
+    else:
+        st.warning("OCR experimental. La resolución y nómina acreditan una "
+                   "autorización; el extracto demuestra movimientos, pero "
+                   "una coincidencia de importes NO prueba el destinatario "
+                   "de cada transferencia. No se genera aprobación automática.")
+        expediente_nomina = st.file_uploader(
+            "Expediente administrativo con nómina (PDF escaneado)",
+            type=["pdf"],key="pdf_nomina")
+        if expediente_nomina:
+            bytes_nomina = expediente_nomina.getvalue()
+            huella_nomina = hashlib.sha256(bytes_nomina).hexdigest()
+            id_documentos = st.session_state.documentos_id
+            identificador_nomina = hashlib.sha256(
+                bytes_nomina + str(id_documentos).encode("utf-8")).hexdigest()
+            if st.session_state.get("nomina_session_id") != identificador_nomina:
+                st.session_state.nomina_session_id = identificador_nomina
+                for nombre_estado in (
+                    "nomina_extraccion", "nomina_filas_corregidas",
+                    "nomina_cotejo", "nomina_revisado", "nomina_paginas_leidas",
+                    "nomina_candidatas", "nomina_archivo_nombre",
+                    "nomina_documentos_id", "editor_nomina"
+                ):
+                    st.session_state.pop(nombre_estado, None)
+            st.caption("Máximo 15 MB y 75 páginas por PDF. La lectura usa "
+                       "Tesseract local y trabaja en memoria, sin enviar "
+                       "el expediente a GitHub ni a servicios externos.")
+            if st.button("Buscar páginas candidatas automáticamente",
+                         key="buscar_nomina"):
+                with st.spinner("Analizando encabezados de páginas mediante OCR local..."):
+                    try:
+                        candidatas = buscar_paginas_candidatas(bytes_nomina)
+                        st.session_state.nomina_candidatas = candidatas
+                    except NominaError as error_nomina:
+                        st.error(str(error_nomina))
+            if "nomina_candidatas" in st.session_state:
+                candidatas = st.session_state.nomina_candidatas
+                st.info(
+                    "Páginas candidatas (revisá que correspondan al mes correcto): "
+                    + (", ".join(map(str,candidatas)) if candidatas else
+                       "ninguna detectada automáticamente"))
+            paginas_elegidas = st.text_input(
+                "Páginas de UNA misma nómina (números del PDF)",
+                placeholder="Ejemplo: 27-28 o 3,5",
+                key="paginas_nomina_texto",
+                help="El expediente puede contener nóminas de distintos "
+                     "períodos. Seleccioná solo las páginas del lote a cotejar.")
+            if st.button("Extraer importes de estas páginas",
+                         key="extraer_nomina_btn",type="primary"):
+                with st.spinner("Leyendo tabla de importes en las páginas seleccionadas..."):
+                    try:
+                        extraido = extraer_nomina(bytes_nomina,paginas_elegidas)
+                        st.session_state.nomina_extraccion = extraido
+                        st.session_state.nomina_filas_corregidas = None
+                        st.session_state.nomina_cotejo = None
+                        st.session_state.nomina_revisado = False
+                        st.session_state.nomina_documentos_id = id_documentos
+                        st.session_state.nomina_archivo_nombre = expediente_nomina.name
+                        st.session_state.nomina_paginas_leidas = extraido["paginas"]
+                        st.success(
+                            f'Se localizaron {extraido["total_filas"]} filas. '
+                            f'El OCR obtuvo importes provisionales en '
+                            f'{extraido["identificados"]}; '
+                            "revisá TODAS las cifras contra el PDF.")
+                    except NominaError as error_nomina:
+                        st.error(f"No se pudo extraer la nómina: {error_nomina}")
+            extraido = st.session_state.get("nomina_extraccion")
+            if extraido:
+                st.markdown("#### Revisar y corregir importes OCR")
+                total = extraido["total_filas"]
+                identificados = extraido["identificados"]
+                col1,col2,col3 = st.columns(3)
+                col1.metric("Filas detectadas", total)
+                col2.metric("Lecturas provisionales", identificados)
+                col3.metric("Sin lectura OCR confiable", total-identificados)
+                st.warning("El OCR puede leer una cifra incorrecta aun cuando "
+                           "rellene su celda. Corregí también los números "
+                           "que parezcan completos. No se muestran ni "
+                           "se almacenan datos identificatorios.")
+                anteriores = {
+                    x["id_fila"]:x for x in
+                    (st.session_state.get("nomina_filas_corregidas") or [])
+                }
+                tabla = []
+                for z in extraido["filas"]:
+                    guardada = anteriores.get(z["id_fila"])
+                    importe = (
+                        guardada.get("importe", "") if guardada is not None else
+                        str(z["importe"]) if z["importe"] is not None else ""
+                    )
+                    tabla.append({
+                        "Fila":z["id_fila"],"Página":z["pagina"],
+                        "Nº de fila PDF":z["n_fila_pdf"],
+                        "OCR original":z["ocr"],"Importe corregido (ARS)":importe,
+                    })
+                with st.form("guardar_revision_nomina"):
+                    edicion = st.data_editor(
+                        pd.DataFrame(tabla),hide_index=True,
+                        use_container_width=True,height=400,num_rows="fixed",
+                        disabled=["Fila","Página","Nº de fila PDF","OCR original"],
+                        column_config={
+                            "Importe corregido (ARS)":st.column_config.TextColumn(
+                                "Importe autorizado (editable)",
+                                help="Ingresá pesos: 700000 o 700.000,00.")
+                        })
+                    revisado = st.checkbox(
+                        "Cotejé las cifras de todas las filas con la nómina "
+                        "del expediente. Las correcciones quedan registradas "
+                        "como revisión manual experimental.",
+                        value=bool(st.session_state.get("nomina_revisado", False)))
+                    boton_guardar = st.form_submit_button(
+                        "Guardar importes revisados",type="primary")
+                if boton_guardar:
+                    try:
+                        nuevos = []
+                        for original,(_,fila) in zip(
+                                extraido["filas"],edicion.iterrows()):
+                            valor = leer_monto_manual(
+                                fila["Importe corregido (ARS)"])
+                            original_valor = original["importe"]
+                            nuevos.append({
+                                "id_fila":original["id_fila"],
+                                "pagina":original["pagina"],
+                                "n_fila_pdf":original["n_fila_pdf"],
+                                "importe":str(valor) if valor is not None else "",
+                                "fuente":("OCR provisional"
+                                          if valor == original_valor else
+                                          "Corregido por operador"),
+                            })
+                        st.session_state.nomina_filas_corregidas = nuevos
+                        st.session_state.nomina_revisado = revisado
+                        st.session_state.nomina_cotejo = None
+                        st.success("Importes guardados en esta sesión. "
+                                   "El cotejo puede continuar; los valores "
+                                   "no constituyen pagos certificados.")
+                    except NominaError as error_nomina:
+                        st.error(f"Corrigí la celda indicada: {error_nomina}")
+                st.markdown("#### Comparación con los lotes bancarios")
+                if not pares:
+                    st.info("Para comparar importes cargá primero el extracto "
+                            "y libro compatibles en 02 · Documentos.")
+                elif not grupos:
+                    st.info("No hay agrupaciones candidatas en esta conciliación.")
+                else:
+                    opciones = {clave_grupo(g):g for g in grupos}
+                    clave_seleccionada = st.selectbox(
+                        "Asiento / lote a cotejar",list(opciones),
+                        format_func=lambda k:(
+                            f'{opciones[k]["libro_id"]} · '
+                            f'{opciones[k]["cantidad_movimientos_banco"]} '
+                            f'movimientos · {opciones[k]["fecha_banco"]}'),
+                        key="grupo_nomina_elegido")
+                    filas = (st.session_state.get("nomina_filas_corregidas")
+                             or extraido["filas"])
+                    try:
+                        cotejo = comparar_grupo(
+                            opciones[clave_seleccionada],pares,filas)
+                    except NominaError as error_nomina:
+                        st.error(str(error_nomina))
+                        cotejo = None
+                    if cotejo:
+                        st.session_state.nomina_cotejo = cotejo
+                        st.session_state.nomina_documentos_id = id_documentos
+                        st.session_state.nomina_archivo_nombre = expediente_nomina.name
+                        st.session_state.nomina_paginas_leidas = extraido["paginas"]
+                        cp1,cp2,cp3,cp4 = st.columns(4)
+                        cp1.metric("Beneficiarios en nómina",cotejo["cantidad_nomina"])
+                        cp2.metric("Importes coincidentes",cotejo["coincidencias_por_importe"])
+                        cp3.metric("Importes de nómina sin débito",
+                                   cotejo["faltan_en_banco"])
+                        cp4.metric("Débitos extra",cotejo["extras_en_banco"])
+                        st.caption(
+                            f'Estado: {cotejo["estado"]} · '
+                            f'Banco: {cotejo["cantidad_debitos_banco"]} débitos '
+                            f'y {cotejo["cantidad_creditos_banco"]} créditos. '
+                            f'Nómina total: $ {cotejo["total_nomina"]}. '
+                            f'Neto banco: $ {cotejo["neto_bancario"]}.')
+                        if cotejo["filas_ocr_pendientes"]:
+                            st.error(
+                                f'Faltan corregir {cotejo["filas_ocr_pendientes"]} '
+                                "importes de nómina. No puede declararse "
+                                "el cotejo completo.")
+                        elif (cotejo["faltan_en_banco"]==0
+                              and cotejo["extras_en_banco"]==0):
+                            st.success(
+                                "La DISTRIBUCIÓN DE IMPORTES coincide. "
+                                "No implica verificación de los beneficiarios.")
+                        else:
+                            st.warning(
+                                "La distribución requiere revisión: importes "
+                                "sin débito correspondiente o débitos extra.")
+                        if cotejo["ajuste_credito_requiere_revision"]:
+                            st.warning("Hay créditos bancarios en el grupo. "
+                                       "No se consideran devoluciones "
+                                       "comprobadas sin evidencia adicional.")
+                        diferencias = (
+                            [{"Fuente":"Nómina sin débito","Importe ARS":m,
+                              "Cantidad":n}
+                             for m,n in cotejo["importes_nomina_sin_banco"]]
+                            + [{"Fuente":"Débito fuera de nómina",
+                                "Importe ARS":m,"Cantidad":n}
+                               for m,n in cotejo["importes_banco_sin_nomina"]]
+                        )
+                        if diferencias:
+                            st.dataframe(pd.DataFrame(diferencias),
+                                         hide_index=True,use_container_width=True)
+                        hojas_doc = preparar_hojas_cotejo(
+                            cotejo,filas,expediente_nomina.name,
+                            extraido["paginas"],
+                            st.session_state.get("nomina_revisado",False))
+                        ex1,ex2 = st.columns(2)
+                        with ex1:
+                            st.download_button(
+                                "Descargar cotejo documental Excel",
+                                exportar_xlsx(hojas_doc),
+                                "IMI_Concilia_Cotejo_Nomina_Borrador.xlsx",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                use_container_width=True)
+                        with ex2:
+                            st.download_button(
+                                "Descargar cotejo documental PDF",
+                                exportar_pdf_cotejo(
+                                    cotejo,expediente_nomina.name,
+                                    extraido["paginas"],
+                                    st.session_state.get("nomina_revisado",False)),
+                                "IMI_Concilia_Cotejo_Nomina_Borrador.pdf",
+                                "application/pdf",use_container_width=True)
+                        st.caption("Los informes son borradores sin nombres "
+                                   "ni números de identificación. El expediente "
+                                   "original permanece en el equipo autorizado.")
