@@ -4,9 +4,11 @@ from io import BytesIO
 from xml.sax.saxutils import escape
 from revision_agrupaciones import (clave_grupo, cobertura, estados_conciliados,
                                    ESTADO_GRUPO_CONCILIADO)
+from compensaciones import hoja_compensaciones
 
 def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
-                   revisiones_agrupadas=None, historial_agrupaciones=None):
+                   revisiones_agrupadas=None, historial_agrupaciones=None,
+                   compensaciones=None):
     # La tabla operativa muestra el ESTADO POSTERIOR a las validaciones.
     # El resultado automático se conserva solo para trazabilidad.
     if agrupaciones is not None:
@@ -151,6 +153,10 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
         hojas["Agrupaciones"] = filas_grupos
         hojas["Detalle_grupos"] = detalles
         hojas["Historial_grupos"] = historial
+    if compensaciones is not None:
+        hojas["Compensaciones_posibles"] = hoja_compensaciones(compensaciones)
+        resumen.append(["Reversos/compensaciones sugeridos (sin aprobar)",
+                        len(compensaciones)])
     return hojas
 
 def exportar_xlsx(hojas):
@@ -177,7 +183,8 @@ def exportar_xlsx(hojas):
     return buf.getvalue()
 
 def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
-                revisiones_agrupadas=None, cotejo_nomina=None):
+                revisiones_agrupadas=None, cotejo_nomina=None,
+                compensaciones=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -289,6 +296,24 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
             story.append(Paragraph(
                 "Hay más agrupaciones: consultar detalle en Excel.",
                 styles["IMISmall"]))
+        story.append(Spacer(1, 12))
+    if compensaciones is not None:
+        validos = sum(not p["ambiguo"] for p in compensaciones)
+        ambiguos = sum(p["ambiguo"] for p in compensaciones)
+        story.append(Paragraph(
+            "<b>Posibles compensaciones bancarias (sin verificar)</b>",
+            styles["IMIBody"]))
+        story.append(Paragraph(
+            f"Se detectaron {validos} pares únicos sugeridos y "
+            f"{ambiguos} propuestas ambiguas. "
+            "No confirman devoluciones: analizar referencias, "
+            "fecha, monto y respaldo del crédito.",
+            styles["IMISmall"]))
+        for r in compensaciones[:12]:
+            texto = (f'Asiento {r["asiento_libro"]}: débito {r["debito_id"]}, '
+                     f'crédito {r["credito_id"]}; ARS {r["importe"]}; '
+                     f'evidencia {r["nivel"]}; ambiguo: {r["ambiguo"]}.')
+            story.append(Paragraph(escape(texto), styles["IMISmall"]))
         story.append(Spacer(1, 12))
     if cotejo_nomina is not None:
         st_n = cotejo_nomina
