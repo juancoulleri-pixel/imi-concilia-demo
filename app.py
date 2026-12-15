@@ -23,8 +23,12 @@ from nominas import (NominaError, extraer_nomina, buscar_paginas_candidatas,
                      preparar_hojas_cotejo, exportar_pdf_cotejo)
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
-                                  pendientes_detallados, estados_conciliados,
+                                  estados_conciliados,
                                   ESTADO_GRUPO_CONCILIADO, ESTADOS)
+from revision_pendientes import (
+    RevisionComplementariaError, clave_caso, proponer_casos, guardar_casos,
+    estado_complementario, pendientes_efectivos,
+    ESTADO_LOTE, ESTADO_FECHA, ESTADOS as ESTADOS_CASOS)
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="IMI Concilia | Demo", page_icon="🏦", layout="wide")
@@ -73,6 +77,12 @@ if "historial_grupos" not in st.session_state:
     st.session_state.historial_grupos = []
 if "revision_grupos_version" not in st.session_state:
     st.session_state.revision_grupos_version = 0
+if "revisiones_casos" not in st.session_state:
+    st.session_state.revisiones_casos = {}
+if "historial_casos" not in st.session_state:
+    st.session_state.historial_casos = []
+if "revision_casos_version" not in st.session_state:
+    st.session_state.revision_casos_version = 0
 
 with st.sidebar:
     st.markdown("### Archivos ficticios para probar")
@@ -159,6 +169,7 @@ if archivo_b:
 mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
 pares, errores, saldos_errores = [], [], []
 grupos = []
+casos_complementarios = []
 compensaciones = []
 compatible, mensaje_cuenta = False, ""
 if archivo_b and archivo_l:
@@ -172,6 +183,10 @@ if archivo_b and archivo_l:
         st.session_state.historial_grupos = []
         st.session_state.pop("aviso_grupos_guardado", None)
         st.session_state.revision_grupos_version += 1
+        st.session_state.revisiones_casos = {}
+        st.session_state.historial_casos = []
+        st.session_state.revision_casos_version += 1
+        st.session_state.pop("aviso_casos_guardado", None)
     try:
         if archivo_b.name.lower().endswith(".pdf"):
             mov_b, meta_b = leer_extracto_pdf(archivo_b.getvalue())
@@ -297,11 +312,15 @@ with tab_concilia:
         st.error("No se puede conciliar. Revisá los documentos y los avisos de Documentos.")
     elif pares:
         grupos = sugerir_agrupaciones(pares)
+        casos_complementarios = proponer_casos(pares, grupos)
         compensaciones = compensaciones_de_grupos(pares, grupos)
         cobertura_actual = cobertura(
             pares, grupos, st.session_state.revisiones_grupos)
-        pares_actualizados = estados_conciliados(
+        pares_grupos = estados_conciliados(
             pares, grupos, st.session_state.revisiones_grupos)
+        pares_actualizados = estado_complementario(
+            pares_grupos, casos_complementarios,
+            st.session_state.revisiones_casos)
         estados = {x: sum(p["estado"] == x for p in pares_actualizados) for x in
                    ("Conciliado exacto", "Revisar fecha", "Revisar importe",
                     "Pendiente banco", "Pendiente libro")}
@@ -309,8 +328,16 @@ with tab_concilia:
                    "por el operador. No equivale a aprobación institucional.")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Exactos individuales", estados["Conciliado exacto"])
-        c2.metric("Banco conciliado por grupos",
+        c2.metric("Banco conciliado por grupos 1:N",
                   cobertura_actual["movimientos_banco_vinculados"])
+        casos_cerrados = sum(
+            p["estado"] in (ESTADO_LOTE, ESTADO_FECHA)
+            and p.get("banco") is not None
+            for p in pares_actualizados)
+        if casos_cerrados:
+            st.caption(f"Además: {casos_cerrados} movimiento(s) bancarios "
+                       "vinculados por revisiones complementarias; "
+                       "no son coincidencias exactas automáticas.")
         c3.metric("Solo en extracto", estados["Pendiente banco"])
         c4.metric("Solo en libro", estados["Pendiente libro"])
         if (estados["Pendiente banco"] == 0
@@ -347,7 +374,7 @@ with tab_concilia:
             })
         filtro = st.selectbox("Filtrar", [
             "Todos", "Solo exactos individuales", "Conciliados por agrupación",
-            "Solo diferencias y pendientes"
+            "Revisiones complementarias", "Solo diferencias y pendientes"
         ])
         mostrar = [x for x in todos if
                    filtro == "Todos" or
@@ -355,9 +382,12 @@ with tab_concilia:
                     x["Resultado actual"] == "Conciliado exacto") or
                    (filtro == "Conciliados por agrupación" and
                     x["Resultado actual"] == ESTADO_GRUPO_CONCILIADO) or
+                   (filtro == "Revisiones complementarias" and
+                    x["Resultado actual"] in (ESTADO_LOTE, ESTADO_FECHA)) or
                    (filtro == "Solo diferencias y pendientes" and
                     x["Resultado actual"] not in (
-                        "Conciliado exacto", ESTADO_GRUPO_CONCILIADO))]
+                        "Conciliado exacto", ESTADO_GRUPO_CONCILIADO,
+                        ESTADO_LOTE, ESTADO_FECHA))]
         if mostrar:
             st.dataframe(pd.DataFrame(mostrar), hide_index=True,
                          use_container_width=True)
@@ -391,6 +421,8 @@ with tab_concilia:
                     "Monto asiento libro": g["importe_libro"],
                     "Conflicto": "Sí" if g["conflicto"] else "No",
                     "Estado": revision.get("decision", "Pendiente"),
+                    "Tipo declarado": revision.get("tipo_operacion", ""),
+                    "Período beneficio": revision.get("periodo_beneficio", ""),
                     "Observaciones": revision.get("observaciones", ""),
                 })
             st.caption("Para validar un lote, cotejá el expediente y su nómina "
@@ -454,6 +486,21 @@ with tab_concilia:
                             "Nombre del revisor (declarado, no autenticado)",
                             value=reg_actual.get("revisor_declarado", ""),
                             max_chars=100)
+                        concepto_operacion = st.selectbox(
+                            "Naturaleza del pago (declarada, no inferida por el monto)",
+                            ["Sin clasificar", "Becas", "Proveedores",
+                             "Honorarios", "Otros"],
+                            index=(["Sin clasificar", "Becas", "Proveedores",
+                                    "Honorarios", "Otros"].index(
+                                reg_actual.get("tipo_operacion", "Sin clasificar"))
+                                if reg_actual.get("tipo_operacion", "Sin clasificar")
+                                in ["Sin clasificar", "Becas", "Proveedores",
+                                    "Honorarios", "Otros"] else 0))
+                        periodo_beneficio = st.text_input(
+                            "Período del beneficio (opcional, MM/AAAA; "
+                            "no es necesariamente el mes bancario)",
+                            value=reg_actual.get("periodo_beneficio", ""),
+                            max_chars=7, placeholder="08/2026")
                         observacion = st.text_area(
                             "Expediente / acto administrativo y observaciones del cotejo",
                             value=reg_actual.get("observaciones", ""),
@@ -481,7 +528,9 @@ with tab_concilia:
                             nuevas, eventos = guardar_revisiones(
                                 grupos, pares, st.session_state.revisiones_grupos,
                                 [{"clave": clave, "decision": opcion,
-                                  "observaciones": observacion}],
+                                  "observaciones": observacion,
+                                  "tipo_operacion": concepto_operacion,
+                                  "periodo_beneficio": periodo_beneficio}],
                                 revisor=revisor,
                                 documento_id=st.session_state.documentos_id,
                                 evidencia_verificada=evidencia,
