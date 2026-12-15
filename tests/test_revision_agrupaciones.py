@@ -8,7 +8,7 @@ import pytest
 from core import Movimiento, conciliar
 from formatos_reales import sugerir_agrupaciones
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
-    guardar_revisiones, cobertura)
+    guardar_revisiones, cobertura, pendientes_detallados)
 from reportes import preparar_hojas, exportar_pdf, exportar_xlsx
 
 DOC_ID = "a" * 64
@@ -157,3 +157,22 @@ def test_no_inyectar_formula_en_excel():
     datos = {"FICTICIO": [["Concepto"], ["=1+1"]]}
     w = load_workbook(BytesIO(exportar_xlsx(datos)))
     assert w["FICTICIO"]["A2"].data_type != "f"
+
+
+
+def test_identificar_pendientes_tras_confirmar_y_revocar_grupo():
+    pares, grupos = ejemplo()
+    base = pendientes_detallados(pares, grupos, {})
+    assert [x["ID"] for x in base["banco"]] == ["B001", "B002"]
+    assert [x["ID"] for x in base["libro"]] == ["L001"]
+    decision, _ = guardar(pares, grupos)
+    despues = pendientes_detallados(pares, grupos, decision)
+    assert despues == {"banco": [], "libro": []}
+    assert sum(x["estado"] == "Conciliado exacto" for x in pares) == 1
+    revertido, _ = guardar_revisiones(
+        grupos, pares, decision,
+        cambio(grupos, "Pendiente", "Revocación de prueba"),
+        revisor="Operador de prueba", documento_id=DOC_ID)
+    nuevamente = pendientes_detallados(pares, grupos, revertido)
+    assert len(nuevamente["banco"]) == 2
+    assert len(nuevamente["libro"]) == 1
