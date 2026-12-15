@@ -14,6 +14,8 @@ from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
 from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 from formatos_reales import leer_extracto_pdf, leer_libro_auto, sugerir_agrupaciones
+from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
+                                  cobertura, guardar_revisiones, ESTADOS)
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="IMI Concilia | Demo", page_icon="🏦", layout="wide")
@@ -56,6 +58,12 @@ if "revisiones" not in st.session_state:
     st.session_state.revisiones = {}
 if "documentos_id" not in st.session_state:
     st.session_state.documentos_id = None
+if "revisiones_grupos" not in st.session_state:
+    st.session_state.revisiones_grupos = {}
+if "historial_grupos" not in st.session_state:
+    st.session_state.historial_grupos = []
+if "revision_grupos_version" not in st.session_state:
+    st.session_state.revision_grupos_version = 0
 
 with st.sidebar:
     st.markdown("### Archivos ficticios para probar")
@@ -125,6 +133,7 @@ if archivo_b:
                    "Para CSV/XLSX se requieren columnas reconocibles; para PDF, un adaptador específico.")
 mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
 pares, errores, saldos_errores = [], [], []
+grupos = []
 compatible, mensaje_cuenta = False, ""
 if archivo_b and archivo_l:
     file_id = hashlib.sha256(archivo_b.getvalue() + b"IMI-CONCILIA" +
@@ -133,6 +142,9 @@ if archivo_b and archivo_l:
         st.session_state.documentos_id = file_id
         st.session_state.revisiones = {}
         st.session_state.pop("editor_revisiones", None)
+        st.session_state.revisiones_grupos = {}
+        st.session_state.historial_grupos = []
+        st.session_state.revision_grupos_version += 1
     if banco_detectado["estado"] == "conflicto":
         errores.append("Entidad bancaria: evidencia contradictoria en la cabecera.")
     if codigo_elegido and banco_detectado["codigo"] and codigo_elegido != banco_detectado["codigo"]:
@@ -228,26 +240,131 @@ with tab_concilia:
         st.dataframe(pd.DataFrame(mostrar), hide_index=True, use_container_width=True)
         grupos = sugerir_agrupaciones(pares)
         if grupos:
-            st.markdown("#### Posibles conciliaciones agrupadas (sin aprobar)")
-            st.warning("Una misma operación del libro podría representar varias "
-                       "transferencias. Estas propuestas NO modifican la conciliación "
-                       "ni se convierten en asientos hasta revisión humana.")
-            resumen_grupos = [{
-                "Libro pendiente": g["libro_id"],
-                "Fecha libro": g["fecha_libro"],
-                "Fecha banco": g["fecha_banco"],
-                "Cantidad banco": g["cantidad_movimientos_banco"],
-                "Total del grupo (ARS)": g["importe_banco"],
-                "Importe libro (ARS)": g["importe_libro"],
-                "Conflicto": "Sí" if g["conflicto"] else "No",
-                "Movimientos bancarios": ", ".join(g["ids_movimientos_banco"]),
-            } for g in grupos]
-            st.dataframe(pd.DataFrame(resumen_grupos), hide_index=True,
-                         use_container_width=True)
-            st.caption("Método inicial: movimientos pendientes del mismo día, "
-                       "con igual signo y suma exacta al asiento del libro; "
-                       "desfase máximo de tres días.")
-        revisar = [p for p in pares if p["revision"]]
+            st.markdown("#### Revisión de conciliaciones agrupadas")
+            st.warning("Las agrupaciones son propuestas. Confirmarlas aquí registra "
+                       "una VALIDACIÓN EXPERIMENTAL, no aprueba la contabilidad. "
+                       "Comprobá los movimientos y el respaldo antes de confirmar.")
+            datos_grupos = []
+            for g in grupos:
+                clave = clave_grupo(g)
+                revision = st.session_state.revisiones_grupos.get(clave, {})
+                datos_grupos.append({
+                    "ID": clave,
+                    "Asiento libro": g["libro_id"],
+                    "Fecha banco": g["fecha_banco"],
+                    "Fecha libro": g["fecha_libro"],
+                    "Movimientos banco": g["cantidad_movimientos_banco"],
+                    "Monto total banco": g["importe_banco"],
+                    "Monto asiento libro": g["importe_libro"],
+                    "Conflicto": "Sí" if g["conflicto"] else "No",
+                    "Estado": revision.get("decision", "Pendiente"),
+                    "Observaciones": revision.get("observaciones", ""),
+                })
+            st.caption("Método: suma exacta de transferencias pendientes de "
+                       "igual signo y día; desfase máximo de tres días. "
+                       "El operador debe verificar cada operación.")
+            with st.form(
+                f"form_grupos_{st.session_state.documentos_id[:12]}_"
+                f"{st.session_state.revision_grupos_version}"
+            ):
+                revisor = st.text_input(
+                    "Revisor (nombre declarado; esta demo no autentica identidad)",
+                    max_chars=100, key="revisor_grupos_nombre")
+                edit_grupos = st.data_editor(
+                    pd.DataFrame(datos_grupos), hide_index=True,
+                    use_container_width=True, num_rows="fixed",
+                    disabled=["ID", "Asiento libro", "Fecha banco", "Fecha libro",
+                              "Movimientos banco", "Monto total banco",
+                              "Monto asiento libro", "Conflicto"],
+                    column_config={
+                        "Estado": st.column_config.SelectboxColumn(
+                            "Estado", options=list(ESTADOS), required=True),
+                        "Observaciones": st.column_config.TextColumn(
+                            "Observaciones (respaldo consultado)", max_chars=500),
+                    },
+                )
+                verifique = st.checkbox(
+                    "Para VALIDAR: contrasté con evidencia documental cada "
+                    "movimiento del grupo y el asiento del libro.",
+                    value=False)
+                guardar = st.form_submit_button(
+                    "Guardar revisión de agrupaciones", type="primary")
+            if guardar:
+                cambios = [{
+                    "clave": str(fila["ID"]),
+                    "decision": str(fila["Estado"]),
+                    "observaciones": (
+                        "" if pd.isna(fila["Observaciones"])
+                        else str(fila["Observaciones"])
+                    ),
+                } for _, fila in edit_grupos.iterrows()]
+                cuenta_verificada = bool(
+                    meta_b.get("cuenta") and meta_l.get("cuenta")
+                    and cuenta_normalizada(meta_b.get("cuenta")) ==
+                        cuenta_normalizada(meta_l.get("cuenta"))
+                )
+                puede_confirmar = bool(
+                    compatible and not errores and not saldos_errores
+                    and meta_l.get("saldo_coherente", True)
+                    and not meta_l.get("asientos_fuera_periodo_intercalados")
+                    and cuenta_verificada
+                )
+                try:
+                    nuevas, eventos = guardar_revisiones(
+                        grupos, pares, st.session_state.revisiones_grupos,
+                        cambios, revisor=revisor,
+                        documento_id=st.session_state.documentos_id,
+                        evidencia_verificada=verifique,
+                        puede_confirmar=puede_confirmar)
+                    st.session_state.revisiones_grupos = nuevas
+                    st.session_state.historial_grupos.extend(eventos)
+                    st.session_state.revision_grupos_version += 1
+                    if eventos:
+                        st.success(f"{len(eventos)} revisión(es) registradas. "
+                                   "Se incorporan al borrador, no a la contabilidad.")
+                    else:
+                        st.info("No se realizaron cambios.")
+                    st.rerun()
+                except RevisionAgrupacionError as error_grupo:
+                    st.error(str(error_grupo))
+            for g in grupos:
+                with st.expander(
+                    f'Detalle: {g["libro_id"]} · '
+                    f'{g["cantidad_movimientos_banco"]} movimientos · '
+                    f'{g["importe_banco"]} ARS'):
+                    banco_ids = set(g["ids_movimientos_banco"])
+                    detalle = [{
+                        "ID banco": p["banco"].id,
+                        "Fecha": p["banco"].fecha.strftime("%d/%m/%Y"),
+                        "Importe": float(p["banco"].importe),
+                        "Concepto": p["banco"].concepto,
+                        "Referencia": p["banco"].referencia,
+                    } for p in pares if p["banco"] is not None
+                    and p["banco"].id in banco_ids]
+                    st.dataframe(pd.DataFrame(detalle), hide_index=True,
+                                 use_container_width=True)
+                    st.caption("Revisar todos los movimientos. La suma exacta "
+                               "no demuestra identidad contable del grupo.")
+        ajuste = cobertura(pares, grupos, st.session_state.revisiones_grupos)
+        if grupos:
+            st.markdown("#### Cobertura tras validaciones humanas")
+            cc1, cc2, cc3, cc4 = st.columns(4)
+            cc1.metric("Grupos validados", ajuste["grupos_validados"])
+            cc2.metric("Movimientos banco vinculados",
+                       ajuste["movimientos_banco_vinculados"])
+            cc3.metric("Pendientes banco por revisar",
+                       ajuste["pendientes_banco_ajustados"])
+            cc4.metric("Pendientes libro por revisar",
+                       ajuste["pendientes_libro_ajustados"])
+            st.caption("Las coincidencias exactas y los pendientes originales "
+                       "permanecen sin modificar. Estos indicadores adicionales "
+                       "reflejan exclusivamente revisiones humanas en esta sesión.")
+        usados_b = ajuste["ids_banco_vinculados"]
+        usados_l = ajuste["ids_libro_vinculados"]
+        revisar = [p for p in pares if p["revision"] and not (
+            (p["banco"] and p["banco"].id in usados_b)
+            or (p["libro"] and p["libro"].id in usados_l)
+        )]
         st.markdown("#### Revisión operativa")
         if revisar:
             registros = []
@@ -293,8 +410,15 @@ with tab_informe:
         meta = {"banco":banco_informe, "periodo":periodo,
                 "cuenta_oculta":"****"+cuenta[-4:] if cuenta else "No verificada",
                 "extracto":archivo_b.name, "libro":archivo_l.name}
-        xlsx = exportar_xlsx(preparar_hojas(pares, st.session_state.revisiones, meta))
-        pdf = exportar_pdf(pares, st.session_state.revisiones, meta)
+        xlsx = exportar_xlsx(preparar_hojas(
+            pares, st.session_state.revisiones, meta,
+            agrupaciones=grupos,
+            revisiones_agrupadas=st.session_state.revisiones_grupos,
+            historial_agrupaciones=st.session_state.historial_grupos))
+        pdf = exportar_pdf(
+            pares, st.session_state.revisiones, meta,
+            agrupaciones=grupos,
+            revisiones_agrupadas=st.session_state.revisiones_grupos)
         c1,c2 = st.columns(2)
         with c1:
             st.download_button("Descargar conciliación Excel", xlsx,
