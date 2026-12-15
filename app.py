@@ -20,6 +20,7 @@ from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 from formatos_reales import leer_extracto_pdf, leer_libro_auto, sugerir_agrupaciones
 from nominas import (NominaError, extraer_nomina, buscar_paginas_candidatas,
                      comparar_grupo, leer_monto_manual,
+                     validar_total_autorizado,
                      preparar_hojas_cotejo, exportar_pdf_cotejo)
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
@@ -877,7 +878,9 @@ with tab_informe:
                     evidencia_cotejo, filas_nomina,
                     st.session_state.get("nomina_archivo_nombre", ""),
                     st.session_state.get("nomina_paginas_leidas", []),
-                    st.session_state.get("nomina_revisado", False)))
+                    st.session_state.get("nomina_revisado", False),
+                    total_autorizado=st.session_state.get(
+                        "nomina_total_autorizado","")))
                 st.caption("El Excel incluirá el cotejo documental de nómina "
                            "y sus diferencias; nunca constituye certificación "
                            "de los pagos individuales.")
@@ -1068,7 +1071,8 @@ with tab_nominas:
                     "nomina_extraccion", "nomina_filas_corregidas",
                     "nomina_cotejo", "nomina_revisado", "nomina_paginas_leidas",
                     "nomina_candidatas", "nomina_archivo_nombre",
-                    "nomina_documentos_id", "editor_nomina"
+                    "nomina_documentos_id", "editor_nomina",
+                    "nomina_total_autorizado"
                 ):
                     st.session_state.pop(nombre_estado, None)
             st.caption("Máximo 15 MB y 75 páginas por PDF. La lectura usa "
@@ -1103,6 +1107,7 @@ with tab_nominas:
                         st.session_state.nomina_filas_corregidas = None
                         st.session_state.nomina_cotejo = None
                         st.session_state.nomina_revisado = False
+                        st.session_state.nomina_total_autorizado = ""
                         st.session_state.nomina_documentos_id = id_documentos
                         st.session_state.nomina_archivo_nombre = expediente_nomina.name
                         st.session_state.nomina_paginas_leidas = extraido["paginas"]
@@ -1152,10 +1157,16 @@ with tab_nominas:
                                 "Importe autorizado (editable)",
                                 help="Ingresá pesos: 700000 o 700.000,00.")
                         })
+                    total_autorizado_input = st.text_input(
+                        "Total autorizado según resolución (ARS, para controlar OCR)",
+                        value=str(st.session_state.get(
+                            "nomina_total_autorizado","")),
+                        max_chars=24,placeholder="23350000",
+                        help="Ingresá el total que figura en el expediente. "
+                             "No se deduce automáticamente del movimiento bancario.")
                     revisado = st.checkbox(
                         "Cotejé las cifras de todas las filas con la nómina "
-                        "del expediente. Las correcciones quedan registradas "
-                        "como revisión manual experimental.",
+                        "del expediente y el total autorizado en la resolución.",
                         value=bool(st.session_state.get("nomina_revisado", False)))
                     boton_guardar = st.form_submit_button(
                         "Guardar importes revisados",type="primary")
@@ -1176,12 +1187,26 @@ with tab_nominas:
                                           if valor == original_valor else
                                           "Corregido por operador"),
                             })
-                        if revisado and any(not z["importe"] for z in nuevos):
-                            raise NominaError(
-                                "No podés marcar la nómina como revisada "
-                                "si quedan filas sin importe. Completá todos "
-                                "los valores o guardá sin marcar la revisión.")
+                        if revisado:
+                            validacion_total=validar_total_autorizado(
+                                nuevos,total_autorizado_input)
+                            if validacion_total["filas_incompletas"]:
+                                raise NominaError(
+                                    "No se puede marcar revisada: faltan "
+                                    "importes de filas de la nómina.")
+                            if not validacion_total["coincide"]:
+                                raise NominaError(
+                                    f'El total de la nómina difiere del autorizado '
+                                    f'por {validacion_total["diferencia"]} ARS. '
+                                    "Corregí las filas o la transcripción de "
+                                    "la resolución antes de cerrar la revisión.")
+                        elif total_autorizado_input.strip():
+                            # Se puede guardar un cotejo provisional con
+                            # diferencia, pero nunca marcarlo revisado.
+                            validar_total_autorizado(nuevos,total_autorizado_input)
                         st.session_state.nomina_filas_corregidas = nuevos
+                        st.session_state.nomina_total_autorizado = (
+                            total_autorizado_input.strip())
                         st.session_state.nomina_revisado = revisado
                         st.session_state.nomina_cotejo = None
                         st.success("Importes guardados en esta sesión. "
@@ -1213,6 +1238,23 @@ with tab_nominas:
                         st.error(str(error_nomina))
                         cotejo = None
                     if cotejo:
+                        total_autorizado=st.session_state.get(
+                            "nomina_total_autorizado","")
+                        if total_autorizado:
+                            try:
+                                total_diag=validar_total_autorizado(
+                                    filas,total_autorizado)
+                                if total_diag["coincide"]:
+                                    st.success(
+                                        "Control contra resolución: "
+                                        "total de nómina coincidente.")
+                                else:
+                                    st.warning(
+                                        f'Diferencia con total autorizado: '
+                                        f'{total_diag["diferencia"]} ARS. '
+                                        "El OCR todavía no puede considerarse revisado.")
+                            except NominaError as e:
+                                st.warning(str(e))
                         st.session_state.nomina_cotejo = cotejo
                         st.session_state.nomina_documentos_id = id_documentos
                         st.session_state.nomina_archivo_nombre = expediente_nomina.name
@@ -1261,7 +1303,9 @@ with tab_nominas:
                         hojas_doc = preparar_hojas_cotejo(
                             cotejo,filas,expediente_nomina.name,
                             extraido["paginas"],
-                            st.session_state.get("nomina_revisado",False))
+                            st.session_state.get("nomina_revisado",False),
+                            total_autorizado=st.session_state.get(
+                                "nomina_total_autorizado",""))
                         ex1,ex2 = st.columns(2)
                         with ex1:
                             st.download_button(
@@ -1276,7 +1320,9 @@ with tab_nominas:
                                 exportar_pdf_cotejo(
                                     cotejo,expediente_nomina.name,
                                     extraido["paginas"],
-                                    st.session_state.get("nomina_revisado",False)),
+                                    st.session_state.get("nomina_revisado",False),
+                                    total_autorizado=st.session_state.get(
+                                        "nomina_total_autorizado","")),
                                 "IMI_Concilia_Cotejo_Nomina_Borrador.pdf",
                                 "application/pdf",use_container_width=True)
                         st.caption("Los informes son borradores sin nombres "
