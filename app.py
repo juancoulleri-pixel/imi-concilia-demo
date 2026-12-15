@@ -9,7 +9,11 @@ import pandas as pd
 from core import (leer_pdf, leer_libro_xlsx, conciliar, comprobar_cuentas,
                   saldos_extracto, cuenta_normalizada)
 from generar_demo import crear_casos, generar_expedientes_ficticios
-from catalogo_bancos import catalogo_bancos, detectar_banco
+from catalogo_bancos import catalogo_bancos
+from identificacion_bancos import (identificar_banco, leer_registro,
+                                   registrar_cuenta, enmascarar_cuenta,
+                                   IdentificacionError)
+from compensaciones import compensaciones_de_grupos
 from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
 from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
@@ -114,6 +118,16 @@ with tab_docs:
 
 banco_detectado = {"estado": "no_identificado", "codigo": None,
                   "nombre": None, "detalle": ""}
+cabecera = ""
+registro_privado = {}
+error_registro = ""
+if MODO_PRIVADO:
+    try:
+        registro_privado = leer_registro()
+    except IdentificacionError as exc:
+        error_registro = str(exc)
+        with tab_docs:
+            st.error(f"Registro bancario local: {error_registro}")
 if archivo_b:
     try:
         if archivo_b.name.lower().endswith(".pdf"):
@@ -122,23 +136,14 @@ if archivo_b:
                 cabecera = (pdf.pages[0].extract_text() or "") if pdf.pages else ""
         else:
             cabecera = cabecera_extracto(archivo_b.name, archivo_b.getvalue())
-        banco_detectado = detectar_banco(cabecera)
+        banco_detectado = identificar_banco(
+            cabecera, registro=registro_privado if MODO_PRIVADO else {})
     except Exception as error_banco:
         banco_detectado["detalle"] = f"No pudo leerse la cabecera: {error_banco}"
-    with tab_docs:
-        if banco_detectado["estado"] == "identificado":
-            st.success(f'Banco identificado: {banco_detectado["nombre"]} '
-                       f'({banco_detectado["codigo"]}). '
-                       f'{banco_detectado["detalle"]}')
-        elif banco_detectado["estado"] == "conflicto":
-            st.error(banco_detectado["detalle"])
-        else:
-            st.warning(banco_detectado["detalle"] + " Seleccioná el banco manualmente.")
-        st.caption("La identificación del banco no garantiza compatibilidad con el formato del extracto. "
-                   "Para CSV/XLSX se requieren columnas reconocibles; para PDF, un adaptador específico.")
 mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
 pares, errores, saldos_errores = [], [], []
 grupos = []
+compensaciones = []
 compatible, mensaje_cuenta = False, ""
 if archivo_b and archivo_l:
     file_id = hashlib.sha256(archivo_b.getvalue() + b"IMI-CONCILIA" +
@@ -151,15 +156,21 @@ if archivo_b and archivo_l:
         st.session_state.historial_grupos = []
         st.session_state.pop("aviso_grupos_guardado", None)
         st.session_state.revision_grupos_version += 1
-    if banco_detectado["estado"] == "conflicto":
-        errores.append("Entidad bancaria: evidencia contradictoria en la cabecera.")
-    if codigo_elegido and banco_detectado["codigo"] and codigo_elegido != banco_detectado["codigo"]:
-        errores.append("El banco seleccionado no coincide con el banco detectado en el extracto.")
     try:
         if archivo_b.name.lower().endswith(".pdf"):
             mov_b, meta_b = leer_extracto_pdf(archivo_b.getvalue())
         else:
             mov_b, meta_b = leer_extracto_tabular(archivo_b.name, archivo_b.getvalue())
+        banco_detectado = identificar_banco(
+            cabecera, cuenta_titular=meta_b.get("cuenta"),
+            registro=registro_privado if MODO_PRIVADO else {})
+        if banco_detectado["estado"] == "conflicto":
+            errores.append("Entidad bancaria: hay evidencias contradictorias. "
+                           "Revisá el banco del extracto.")
+        if (codigo_elegido and banco_detectado.get("codigo") and
+                codigo_elegido != banco_detectado["codigo"]):
+            errores.append("El banco seleccionado contradice la identificación "
+                           "obtenida del extracto y del registro.")
         periodos_banco = {(m.fecha.year, m.fecha.month) for m in mov_b}
         periodo_detectado = next(iter(periodos_banco)) if len(periodos_banco) == 1 else None
         mov_l, meta_l = leer_libro_auto(
@@ -189,6 +200,54 @@ if archivo_b and archivo_l:
         errores.append(str(e))
 
 with tab_docs:
+    if archivo_b:
+        if banco_detectado["estado"] == "identificado":
+            st.success(
+                f'Banco: {banco_detectado["nombre"]} '
+                f'({banco_detectado["codigo"]}). '
+                f'Método: {banco_detectado.get("metodo", "No declarado")}. '
+                f'Confianza: {banco_detectado.get("confianza", "No confirmada")}.')
+        elif banco_detectado["estado"] == "conflicto":
+            st.error("Banco: evidencias contradictorias. "
+                     + banco_detectado["detalle"])
+        else:
+            st.warning("Banco no identificado automáticamente. "
+                       + banco_detectado.get("detalle", ""))
+        if (MODO_PRIVADO and not error_registro
+                and meta_b.get("cuenta")
+                and codigo_elegido and
+                banco_detectado["estado"] != "conflicto"):
+            elegido_nombre = next(
+                (b["nombre"] for b in bancos_ar if b["codigo"] == codigo_elegido),
+                "Sin especificar")
+            with st.form("registrar_banco_institucional"):
+                st.info(
+                    "Registrar correspondencia local: "
+                    + enmascarar_cuenta(meta_b["cuenta"])
+                    + f" → {elegido_nombre} ({codigo_elegido}). "
+                    "No se subirá a GitHub. Este registro persiste en un "
+                    "volumen privado de Docker y no autentica al operador.")
+                tengo_constancia = st.checkbox(
+                    "Verifiqué la entidad de esta cuenta titular contra "
+                    "su constancia institucional. No utilizo cuentas de beneficiarios.")
+                guardar_banco = st.form_submit_button(
+                    "Registrar cuenta verificada en esta PC")
+            if guardar_banco:
+                if not tengo_constancia:
+                    st.error("La cuenta solo puede registrarse tras cotejar "
+                             "su constancia institucional.")
+                else:
+                    try:
+                        mascara = registrar_cuenta(meta_b["cuenta"],codigo_elegido)
+                        st.success(
+                            "Registro privado actualizado para " + mascara
+                            + ". La próxima carga se identificará automáticamente.")
+                        st.rerun()
+                    except (IdentificacionError, OSError) as e:
+                        st.error("No se pudo registrar la cuenta localmente: " + str(e))
+        st.caption("La firma de un formato PDF no identifica por sí sola "
+                   "al banco. Si no hay CBU verificada, registro o nombre "
+                   "explícito, seleccioná el banco y verificá la constancia.")
     for aviso in meta_b.get("advertencias", []) + meta_l.get("advertencias", []):
         st.warning(aviso)
     if meta_l.get("formato") == "Libro Banco institucional IMI":
@@ -216,6 +275,7 @@ with tab_concilia:
         st.error("No se puede conciliar. Revisá los documentos y los avisos de Documentos.")
     elif pares:
         grupos = sugerir_agrupaciones(pares)
+        compensaciones = compensaciones_de_grupos(pares, grupos)
         cobertura_actual = cobertura(
             pares, grupos, st.session_state.revisiones_grupos)
         pares_actualizados = estados_conciliados(
@@ -421,6 +481,28 @@ with tab_concilia:
                             st.rerun()
                         except RevisionAgrupacionError as error_grupo:
                             st.error(f"No se guardó la decisión: {error_grupo}")
+        if compensaciones:
+            st.markdown("#### Posibles reversos y compensaciones")
+            st.warning(
+                "Las parejas débito/crédito son SUGERENCIAS, no devoluciones "
+                "comprobadas. Una coincidencia solo por fecha e importe es "
+                "un indicio débil. Revisá el origen del crédito.")
+            datos_comp = [{
+                "Asiento": p["asiento_libro"],
+                "Débito": p["debito_id"],
+                "Crédito": p["credito_id"],
+                "Importe ARS": float(p["importe"]),
+                "Fecha débito": p["fecha_debito"],
+                "Fecha crédito": p["fecha_credito"],
+                "Evidencia": p["nivel"],
+                "Ambiguo": "Sí" if p["ambiguo"] else "No",
+                "Acción": p["mensaje"],
+            } for p in compensaciones]
+            st.dataframe(pd.DataFrame(datos_comp), hide_index=True,
+                         use_container_width=True)
+            st.caption("Los movimientos ya pueden estar vinculados por el "
+                       "importe neto del grupo, pero el carácter de reverso "
+                       "sigue sujeto a validación documental.")
         ajuste = cobertura(pares, grupos, st.session_state.revisiones_grupos)
         if grupos:
             st.markdown("#### Cobertura tras validaciones humanas")
@@ -534,9 +616,18 @@ with tab_informe:
     else:
         cuenta = str(meta_b.get("cuenta") or "")
         periodo = mov_b[0].fecha.strftime("%m/%Y")
-        banco_informe = (banco_detectado.get("nombre") or
-                         next((b["nombre"] for b in bancos_ar if b["codigo"] == codigo_elegido),
-                              "Entidad sin verificar"))
+        banco_informe = (
+            banco_detectado.get("nombre")
+            or next((b["nombre"] for b in bancos_ar
+                     if b["codigo"] == codigo_elegido), "Entidad sin verificar")
+        )
+        metodo_banco = (
+            banco_detectado.get("metodo", "")
+            if banco_detectado.get("nombre") else
+            ("Selección manual sin registro verificado"
+             if codigo_elegido else "No identificado"))
+        if metodo_banco:
+            banco_informe += " · " + metodo_banco
         meta = {"banco":banco_informe, "periodo":periodo,
                 "cuenta_oculta":"****"+cuenta[-4:] if cuenta else "No verificada",
                 "extracto":archivo_b.name, "libro":archivo_l.name}
@@ -544,7 +635,8 @@ with tab_informe:
             pares, st.session_state.revisiones, meta,
             agrupaciones=grupos,
             revisiones_agrupadas=st.session_state.revisiones_grupos,
-            historial_agrupaciones=st.session_state.historial_grupos)
+            historial_agrupaciones=st.session_state.historial_grupos,
+            compensaciones=compensaciones)
         evidencia_cotejo = None
         if (MODO_PRIVADO and
                 st.session_state.get("nomina_documentos_id") ==
@@ -565,7 +657,8 @@ with tab_informe:
             pares, st.session_state.revisiones, meta,
             agrupaciones=grupos,
             revisiones_agrupadas=st.session_state.revisiones_grupos,
-            cotejo_nomina=evidencia_cotejo)
+            cotejo_nomina=evidencia_cotejo,
+            compensaciones=compensaciones)
         c1,c2 = st.columns(2)
         with c1:
             st.download_button("Descargar conciliación Excel", xlsx,
