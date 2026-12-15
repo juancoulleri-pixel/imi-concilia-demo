@@ -333,6 +333,50 @@ fila de 450000 como 50000 debe disparar una diferencia de 400000
 antes de registrar la revisión. La comparación aritmética sigue sin
 acreditar la identidad de los beneficiarios ni ejecución bancaria.
 
+## Validación operativa parcial y cierre mensual (agosto)
+
+Un error aislado del libro registrado más adelante en el mes no debe
+impedir que el operador contraste un lote de transferencias anterior,
+pero NO puede liberar la aprobación/cierre del mes.
+
+El control conservador se aplica POR LOTE:
+
+- **Siempre se bloquea** si las cuentas no coinciden, hay errores de
+  importación o el saldo del EXTRACTO bancario es inconsistente.
+- Si el libro tiene diferencias de saldo o fechas fuera de mes
+  intercaladas, se localiza el momento de riesgo. Para un asiento con
+  fecha errónea de otro mes, se considera la fecha más temprana de los
+  registros vecinos *del mes seleccionado*, no su fecha errónea.
+  Una anomalía sin contexto temporal verificable bloquea cualquier
+  validación parcial.
+- Solo un lote cuyas fechas de banco Y libro sean **anteriores** a
+  la primera incidencia puede registrarse como **validación operativa
+  parcial**, después de comprobar suma, exclusividad y expediente/nómina.
+  Si el lote ocurre el mismo día de la incidencia o después, se bloquea.
+- El operador declara el concepto del lote y el período de beneficio
+  por separado de la fecha bancaria. Para agosto el asiento de becas
+  del 05/08 antecede a las anomalías del libro posteriores, por lo que
+  se podrá revisar SIN certificar los saldos del mes.
+- Los grupos confirmados constan como operaciones vinculadas y
+  reducen los pendientes operativos. El informe y el historial
+  incorporan el alcance **OPERATIVA PARCIAL - NO CIERRA MES** y
+  las salvedades. Las discrepancias del libro y sus filas no cambian.
+
+El **CIERRE MENSUAL** sigue BLOQUEADO mientras permanezcan las
+incidencias de saldo, fechas intercaladas u otros problemas de fuente,
+**incluso si todos los movimientos individuales están vinculados**.
+No existen firma, aprobación contable ni autenticación institucional
+en este prototipo. Los casos N:N y diferencias de fecha posteriores al
+primer problema del libro permanecen bloqueados y no se resuelven
+automáticamente.
+
+**Procedimiento de prueba:** volver a cargar agosto, abrir 03 y revisar
+L002 (50 movimientos) con el expediente correcto. Confirmar con
+observaciones y responsable declarado. Comprobar que el lote deja de
+figurar como pendiente, mientras el aviso CIERRE MENSUAL BLOQUEADO y
+las hojas Saldos_observados / Fechas_intercaladas siguen presentes.
+Revocar la decisión y verificar que los 50 movimientos reaparezcan.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
