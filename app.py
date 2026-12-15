@@ -280,9 +280,13 @@ with tab_concilia:
             st.success("No hay operaciones para el filtro seleccionado.")
         if grupos:
             st.markdown("#### Revisión de conciliaciones agrupadas")
-            st.warning("Las agrupaciones son propuestas. Confirmarlas aquí registra "
-                       "una VALIDACIÓN EXPERIMENTAL, no aprueba la contabilidad. "
-                       "Comprobá los movimientos y el respaldo antes de confirmar.")
+            st.warning("Las agrupaciones son propuestas. La revisión puede "
+                       "respaldarse con el expediente administrativo, la "
+                       "resolución y la nómina autorizada, cotejados con el "
+                       "extracto y el libro banco. No se exigen comprobantes "
+                       "individuales de transferencia si el circuito no "
+                       "los genera. La validación es experimental y no "
+                       "constituye aprobación contable.")
             datos_grupos = []
             for g in grupos:
                 clave = clave_grupo(g)
@@ -304,9 +308,10 @@ with tab_concilia:
                     "Estado": revision.get("decision", "Pendiente"),
                     "Observaciones": revision.get("observaciones", ""),
                 })
-            st.caption("Las propuestas son de solo lectura. Para cambiar el "
-                       "estado, abrí el detalle, elegí la decisión y guardala. "
-                       "Confirmar exige comprobar los respaldos documentales.")
+            st.caption("Para validar un lote, cotejá el expediente y su nómina "
+                       "de beneficiarios e importes con el extracto bancario, "
+                       "incluidas posibles devoluciones. El importe neto "
+                       "por sí solo no acredita el destino individual.")
             # Datos de la propuesta de solo lectura. La revisión se registra
             # con un formulario por grupo, sin edición de celdas.
             st.dataframe(pd.DataFrame(datos_grupos), hide_index=True,
@@ -323,7 +328,7 @@ with tab_concilia:
                     f'movimientos · {g["importe_banco"]} ARS · '
                     f'Estado: {decision_actual}',
                     expanded=len(grupos) == 1):
-                    st.markdown("**1. Revisá los movimientos propuestos**")
+                    st.markdown("**1. Cotejá los movimientos con el expediente y la nómina**")
                     banco_ids = set(g["ids_movimientos_banco"])
                     detalle = [{
                         "ID banco": p["banco"].id,
@@ -341,11 +346,12 @@ with tab_concilia:
                             f'({g["total_debitos"]} ARS) más '
                             f'{g["cantidad_creditos"]} crédito(s) '
                             f'({g["total_creditos"]} ARS). '
-                            "No sabemos si esos créditos son devoluciones: "
-                            "contrastá la identidad de las operaciones y sus "
-                            "comprobantes antes de validar.")
-                    st.caption("Una suma neta exacta no prueba que sean "
-                               "movimientos del mismo pago.")
+                            "El crédito no es automáticamente una devolución: "
+                            "cotejá el ajuste con el expediente y el "
+                            "extracto antes de validar.")
+                    st.caption("Compará cantidad de beneficiarios, distribución "
+                               "de importes y total autorizado; revisá "
+                               "separadamente cualquier crédito compensatorio.")
                     if g["conflicto"]:
                         st.error("Propuesta superpuesta: no se puede validar "
                                  "hasta resolver el conflicto.")
@@ -364,13 +370,13 @@ with tab_concilia:
                             value=reg_actual.get("revisor_declarado", ""),
                             max_chars=100)
                         observacion = st.text_area(
-                            "Observaciones y respaldo documental consultado",
+                            "Expediente / acto administrativo y observaciones del cotejo",
                             value=reg_actual.get("observaciones", ""),
                             max_chars=500)
                         evidencia = st.checkbox(
-                            "Confirmo que revisé la evidencia de TODOS los "
-                            "movimientos, incluidos los créditos si existen, "
-                            "y el asiento del libro.",
+                            "Confirmo que cotejé expediente, nómina de beneficiarios, "
+                            "extracto y libro banco, y revisé los créditos "
+                            "o ajustes existentes.",
                             value=False)
                         enviar = st.form_submit_button(
                             "Guardar decisión del grupo", type="primary")
