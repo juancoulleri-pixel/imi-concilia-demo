@@ -2,6 +2,7 @@
 from pathlib import Path
 from io import BytesIO
 import hashlib
+import os
 import streamlit as st
 import pandas as pd
 
@@ -12,9 +13,13 @@ from catalogo_bancos import catalogo_bancos, detectar_banco
 from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
 from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
+from formatos_reales import leer_extracto_pdf, leer_libro_auto, sugerir_agrupaciones
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="IMI Concilia | Demo", page_icon="🏦", layout="wide")
+# Habilitación explícita: SOLO para una máquina o servicio privado ya protegido.
+# Esta variable no reemplaza autenticación, HTTPS ni autorización institucional.
+MODO_PRIVADO = os.getenv("IMI_ENTORNO_PRIVADO", "").lower() in {"1", "true", "yes"}
 
 st.markdown("""<style>
 .block-container{max-width:1250px;padding-top:1.2rem}
@@ -34,8 +39,12 @@ st.image(str(ROOT / "assets" / "logo.svg"), width=420)
 st.markdown("""<div class="hero"><b>GOBIERNO DE CORRIENTES · IMI · lab.IA</b>
 <p>Conciliación bancaria asistida · Prototipo de demostración</p></div>""",
 unsafe_allow_html=True)
-st.warning("DEMO PÚBLICA · Utilizá únicamente los documentos ficticios incluidos. "
-           "No cargues datos bancarios reales, personales ni reservados.")
+if MODO_PRIVADO:
+    st.info("MODO DE VALIDACIÓN PRIVADA · Confirmá que esta instalación está aislada, "
+            "autorizada y con acceso restringido. No equivale a una habilitación para producción.")
+else:
+    st.warning("DEMO PÚBLICA · Solo documentación ficticia. Los formatos reales "
+               "están bloqueados; no cargues expedientes ni datos institucionales.")
 st.caption("Identidad visual propuesta, no oficializada · Sin conexión a bancos o SIIF · Sin aprobación automática.")
 
 @st.cache_data(show_spinner=False)
@@ -69,8 +78,10 @@ tab_inicio, tab_docs, tab_concilia, tab_informe, tab_expedientes = st.tabs(
 
 with tab_docs:
     st.subheader("Importar extracto bancario y libro banco")
-    st.write("Los documentos deben representar la misma cuenta. Se aceptan PDF del formato de "
-             "ejemplo y CSV/XLSX con encabezados reconocibles; otros PDF requieren adaptadores específicos.")
+    st.write("Los documentos deben corresponder a la misma cuenta y mes. "
+             "Se aceptan los ejemplos ficticios, CSV/XLSX tabulares y el formato digital "
+             "de movimientos del Banco de Corrientes. El libro institucional se interpreta "
+             "por su hoja principal, con retenciones separadas.")
     bancos_ar = catalogo_bancos()
     opciones_banco = ["Detectar automáticamente"] + [
         f'{b["codigo"]} · {b["nombre"]}' for b in bancos_ar
@@ -128,16 +139,25 @@ if archivo_b and archivo_l:
         errores.append("El banco seleccionado no coincide con el banco detectado en el extracto.")
     try:
         if archivo_b.name.lower().endswith(".pdf"):
-            mov_b, meta_b = leer_pdf(archivo_b.getvalue())
+            mov_b, meta_b = leer_extracto_pdf(archivo_b.getvalue())
         else:
             mov_b, meta_b = leer_extracto_tabular(archivo_b.name, archivo_b.getvalue())
-        mov_l, meta_l = leer_libro_xlsx(archivo_l.getvalue())
+        periodos_banco = {(m.fecha.year, m.fecha.month) for m in mov_b}
+        periodo_detectado = next(iter(periodos_banco)) if len(periodos_banco) == 1 else None
+        mov_l, meta_l = leer_libro_auto(
+            archivo_l.getvalue(), periodo=periodo_detectado)
+        if not MODO_PRIVADO and (
+                meta_b.get("formato") == "Extracto digital de movimientos bancarios"
+                or meta_l.get("formato") == "Libro Banco institucional IMI"):
+            errores.append("BLOQUEADO: los formatos institucionales solo se procesan "
+                           "en instalaciones privadas autorizadas. No utilizar la demo pública.")
         compatible, mensaje_cuenta = comprobar_cuentas(meta_b, meta_l)
         if not compatible:
             errores.append(mensaje_cuenta)
         elif not mov_b or not mov_l:
             errores.append("Los documentos deben incluir movimientos para comparar.")
-        elif not meta_l.get("saldo_coherente", True):
+        elif not meta_l.get("saldo_coherente", True) and (
+                meta_l.get("formato") != "Libro Banco institucional IMI"):
             errores.append("El saldo final del libro no coincide con su suma de movimientos.")
         else:
             periodos_b = {(m.fecha.year, m.fecha.month) for m in mov_b}
@@ -151,6 +171,15 @@ if archivo_b and archivo_l:
         errores.append(str(e))
 
 with tab_docs:
+    for aviso in meta_b.get("advertencias", []) + meta_l.get("advertencias", []):
+        st.warning(aviso)
+    if meta_l.get("formato") == "Libro Banco institucional IMI":
+        st.caption(f"Retenciones en el mes: {meta_l.get('retenciones_cantidad', 0)}. "
+                   "No se interpretan como transferencias bancarias.")
+        if not meta_l.get("saldo_coherente", True):
+            st.error("El libro contiene inconsistencias en la cadena de saldos. "
+                     "Las coincidencias que se muestren son exploratorias: "
+                     "NO constituyen conciliación contable aprobada.")
     for e in errores:
         st.error(e)
     if mov_b and mov_l:
@@ -197,6 +226,27 @@ with tab_concilia:
                    (filtro == "Sólo exactos" and x["Resultado"] == "Conciliado exacto") or
                    (filtro == "Sólo diferencias y pendientes" and x["Resultado"] != "Conciliado exacto")]
         st.dataframe(pd.DataFrame(mostrar), hide_index=True, use_container_width=True)
+        grupos = sugerir_agrupaciones(pares)
+        if grupos:
+            st.markdown("#### Posibles conciliaciones agrupadas (sin aprobar)")
+            st.warning("Una misma operación del libro podría representar varias "
+                       "transferencias. Estas propuestas NO modifican la conciliación "
+                       "ni se convierten en asientos hasta revisión humana.")
+            resumen_grupos = [{
+                "Libro pendiente": g["libro_id"],
+                "Fecha libro": g["fecha_libro"],
+                "Fecha banco": g["fecha_banco"],
+                "Cantidad banco": g["cantidad_movimientos_banco"],
+                "Total del grupo (ARS)": g["importe_banco"],
+                "Importe libro (ARS)": g["importe_libro"],
+                "Conflicto": "Sí" if g["conflicto"] else "No",
+                "Movimientos bancarios": ", ".join(g["ids_movimientos_banco"]),
+            } for g in grupos]
+            st.dataframe(pd.DataFrame(resumen_grupos), hide_index=True,
+                         use_container_width=True)
+            st.caption("Método inicial: movimientos pendientes del mismo día, "
+                       "con igual signo y suma exacta al asiento del libro; "
+                       "desfase máximo de tres días.")
         revisar = [p for p in pares if p["revision"]]
         st.markdown("#### Revisión operativa")
         if revisar:
@@ -227,6 +277,11 @@ with tab_concilia:
 
 with tab_informe:
     st.subheader("Informes preliminares")
+    if meta_l.get("formato") == "Libro Banco institucional IMI" and (
+            not meta_l.get("saldo_coherente", True) or
+            meta_l.get("asientos_fuera_periodo_intercalados")):
+        st.error("IMPORTANTE: existen advertencias de saldos o fechas en el libro "
+                 "institucional. Todo reporte es diagnóstico, no certificado.")
     if not pares:
         st.info("Para generar informes, cargá primero un par de documentos compatible.")
     else:
