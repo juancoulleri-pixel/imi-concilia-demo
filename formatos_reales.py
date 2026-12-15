@@ -225,41 +225,65 @@ def leer_libro_institucional(data, periodo):
 
 
 def sugerir_agrupaciones(pares, *, tolerancia_dias=3):
-    """1 asiento pendiente de libro = todos los movimientos pendientes de un día.
+    """Proponer 1 asiento del libro contra N movimientos de un día.
 
-    Solo mismo signo, total exacto y desfase máximo de 3 días.
-    Devuelve sugerencias sin modificar los pares ni la conciliación.
+    Incluye (a) grupos del mismo signo y (b) grupos con débitos y
+    créditos cuyo NETO coincide con el asiento. Los segundos son
+    hipótesis de compensación, NO devoluciones comprobadas.
+    Se excluyen movimientos ya conciliados y no se alteran los pares.
     """
     bancos = [p["banco"] for p in pares
               if p["estado"] == "Pendiente banco" and p["banco"] is not None]
     libros = [p["libro"] for p in pares
               if p["estado"] == "Pendiente libro" and p["libro"] is not None]
-    grupos = defaultdict(list)
+    por_dia = defaultdict(list)
+    por_signo = defaultdict(list)
     for b in bancos:
-        grupos[(b.fecha, 1 if b.importe > 0 else -1)].append(b)
+        signo = 1 if b.importe > 0 else -1
+        por_dia[b.fecha].append(b)
+        por_signo[(b.fecha, signo)].append(b)
+
     propuestas = []
+    combinaciones = []
+    for (dia, _signo), bs in por_signo.items():
+        combinaciones.append((dia, bs, "Mismo signo"))
+    for dia, bs in por_dia.items():
+        if len(bs) >= 2 and any(b.importe > 0 for b in bs) and any(
+                b.importe < 0 for b in bs):
+            combinaciones.append((dia, bs, "Neto con créditos compensatorios"))
+
     for l in libros:
-        for (dia, signo), bs in grupos.items():
-            if len(bs) < 2 or (l.importe > 0) != (signo > 0):
-                continue
-            if abs((l.fecha - dia).days) > tolerancia_dias:
+        for dia, bs, tipo in combinaciones:
+            if len(bs) < 2 or abs((l.fecha - dia).days) > tolerancia_dias:
                 continue
             total = sum((b.importe for b in bs), Decimal(0))
             if abs(total - l.importe) > CENT:
                 continue
+            debitos = sum((b.importe for b in bs if b.importe < 0), Decimal(0))
+            creditos = sum((b.importe for b in bs if b.importe > 0), Decimal(0))
             propuestas.append({
                 "libro_id": l.id,
                 "fecha_libro": l.fecha.isoformat(),
                 "fecha_banco": dia.isoformat(),
                 "importe_libro": str(l.importe),
                 "importe_banco": str(total),
+                "tipo": tipo,
                 "cantidad_movimientos_banco": len(bs),
+                "cantidad_debitos": sum(b.importe < 0 for b in bs),
+                "cantidad_creditos": sum(b.importe > 0 for b in bs),
+                "total_debitos": str(debitos),
+                "total_creditos": str(creditos),
                 "ids_movimientos_banco": [b.id for b in bs],
                 "diferencia": str(total - l.importe),
                 "estado": "Sugerencia para revisión humana",
+                "advertencia": (
+                    "El crédito puede pertenecer a otra operación. "
+                    "Verificar su origen, beneficiario y comprobantes."
+                    if tipo == "Neto con créditos compensatorios" else ""
+                ),
             })
-    libro_cont = defaultdict(int)
-    banco_cont = defaultdict(int)
+
+    libro_cont, banco_cont = defaultdict(int), defaultdict(int)
     for r in propuestas:
         libro_cont[r["libro_id"]] += 1
         for bid in r["ids_movimientos_banco"]:
