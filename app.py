@@ -144,6 +144,7 @@ if archivo_b and archivo_l:
         st.session_state.pop("editor_revisiones", None)
         st.session_state.revisiones_grupos = {}
         st.session_state.historial_grupos = []
+        st.session_state.pop("aviso_grupos_guardado", None)
         st.session_state.revision_grupos_version += 1
     if banco_detectado["estado"] == "conflicto":
         errores.append("Entidad bancaria: evidencia contradictoria en la cabecera.")
@@ -222,8 +223,8 @@ with tab_concilia:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Exactos", estados["Conciliado exacto"])
         c2.metric("Sugerencias", estados["Revisar fecha"]+estados["Revisar importe"])
-        c3.metric("Pendientes banco", estados["Pendiente banco"])
-        c4.metric("Pendientes libro", estados["Pendiente libro"])
+        c3.metric("Pendientes banco (reglas)", estados["Pendiente banco"])
+        c4.metric("Pendientes libro (reglas)", estados["Pendiente libro"])
         if saldos_errores:
             st.error("Revisar cadena de saldos: " + ", ".join(saldos_errores))
         else:
