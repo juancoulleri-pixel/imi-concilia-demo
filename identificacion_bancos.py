@@ -106,9 +106,11 @@ def _verificar_registro(entries):
 
 def leer_registro(path=None):
     lugar=Path(path or os.environ.get("IMI_REGISTRO_CUENTAS_RUTA", RUTA_REGISTRO))
+    if lugar.is_symlink():
+        raise IdentificacionError("El registro bancario no puede ser un enlace.")
     if not lugar.exists():
         return {}
-    if lugar.is_symlink() or not lugar.is_file():
+    if not lugar.is_file():
         raise IdentificacionError("Ruta de registro bancario inválida.")
     if lugar.stat().st_size>MAX_REGISTRY_BYTES:
         raise IdentificacionError("Registro bancario supera el límite de seguridad.")
@@ -129,7 +131,7 @@ def registrar_cuenta(cuenta,codigo,*,path=None):
     if not numero or codigo not in BANCOS:
         raise IdentificacionError("Cuenta o código bancario inválido.")
     destino=Path(path or os.environ.get("IMI_REGISTRO_CUENTAS_RUTA", RUTA_REGISTRO))
-    if destino.exists() and destino.is_symlink():
+    if destino.is_symlink():
         raise IdentificacionError("El registro local no puede ser un enlace.")
     registro=leer_registro(str(destino))
     if numero in registro and registro[numero]!=codigo:
