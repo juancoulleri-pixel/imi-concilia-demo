@@ -144,6 +144,7 @@ def leer_libro_institucional(data, periodo):
     if not requeridas.issubset(cols):
         raise ValueError("Faltan columnas de la hoja principal del libro.")
     registros, fallas, prev_saldo = [], [], None
+    detalles_diferencias_saldo = []
     for idx, row in df.iterrows():
         deb, cred, ret = (_importe(row[cols[c]]) for c in
                           ("debitos", "creditos", "retenciones"))
@@ -162,6 +163,15 @@ def leer_libro_institucional(data, periodo):
         saldo = money(sal)
         if prev_saldo is not None and abs(prev_saldo + cred - deb - ret - saldo) > CENT:
             fallas.append((fila, d))
+            esperado = prev_saldo + cred - deb - ret
+            detalles_diferencias_saldo.append({
+                "fila": fila, "fecha": d.isoformat(),
+                "saldo_previo": str(prev_saldo),
+                "credito": str(cred), "debito": str(deb),
+                "retencion": str(ret), "saldo_esperado": str(esperado),
+                "saldo_informado": str(saldo),
+                "diferencia": str(saldo - esperado),
+            })
         prev_saldo = saldo
         concepto = row[cols["beneficiario"]]
         ref = row[cols["expediente"]] if "expediente" in cols else None
@@ -216,6 +226,22 @@ def leer_libro_institucional(data, periodo):
         "saldo_coherente": not bool(fallas_mes),
         "errores_saldo": fallas_mes[:20],
         "errores_saldo_otros_periodos": fallas_otros[:20],
+        "diagnostico_saldos": [
+            x for x in detalles_diferencias_saldo
+            if tuple(map(int, (x["fecha"][:4], x["fecha"][5:7]))) == target
+        ][:30],
+        "asientos_intercalados_detalle": [
+            {"fila": r["fila"], "fecha": r["fecha"].isoformat(),
+             "debito": str(r["debito"]), "credito": str(r["credito"]),
+             "retencion": str(r["retencion"])}
+            for r in registros
+            if r["fila"] in desfasadas
+        ][:30],
+        "retenciones_detalle": [
+            {"fila": r["fila"], "fecha": r["fecha"].isoformat(),
+             "importe": str(r["retencion"])}
+            for r in retenciones
+        ][:300],
         "retenciones_cantidad": len(retenciones),
         "retenciones_total": sum((r["retencion"] for r in retenciones), Decimal(0)),
         "periodo": f"{mes:02d}/{anio}",
