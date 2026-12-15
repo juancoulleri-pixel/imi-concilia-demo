@@ -65,11 +65,14 @@ En la pestaña **03 · Conciliación**, la sección
    afirmar que pertenecen a un mismo pago**.
 2. Indicar el **revisor declarado**. Esta app todavía **NO autentica** la
    identidad y no registra aprobación institucional.
-3. Cambiar el estado de cada propuesta entre **Pendiente**,
-   **Validada por operador** y **Rechazada**, agregando una observación
-   que explique qué comprobantes respaldan la decisión o su rechazo.
-4. Para validar, marcar la declaración explícita de que se contrastó la
-   evidencia documental y guardar el formulario. Si hay conflictos,
+3. Abrir el detalle del grupo. En **Decisión del grupo**, seleccionar
+   explícitamente **Validada por operador** o **Rechazada** (el valor
+   predeterminado **Pendiente** no valida nada). Ingresar nombre del revisor
+   y una observación que indique la evidencia consultada.
+4. Para validar, marcar la declaración explícita de que se contrastó
+   la evidencia de **todos** los movimientos. Luego elegir
+   **Guardar decisión del grupo**. Un mensaje verde confirma el guardado;
+   si faltan datos, se muestra el motivo del rechazo del formulario. Si hay conflictos,
    importes alterados, fechas fuera de ventana o cuentas/saldos
    incompatibles, la confirmación se rechaza.
 5. Consultar los indicadores adicionales: grupos validados,
