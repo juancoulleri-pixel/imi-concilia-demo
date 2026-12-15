@@ -1,0 +1,169 @@
+"""Revisión humana, cobertura y trazabilidad de propuestas agrupadas (1:N).
+
+El motor contable original nunca se modifica. Las confirmaciones son
+provisionales y quedan en memoria de sesión hasta exportar un borrador.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from hashlib import sha256
+import json
+
+
+ESTADOS = ("Pendiente", "Validada por operador", "Rechazada")
+
+
+class RevisionAgrupacionError(ValueError):
+    pass
+
+
+def clave_grupo(grupo):
+    """Identificador estable de los movimientos, fechas y montos propuestos."""
+    campos = {
+        "libro_id": grupo["libro_id"],
+        "fecha_libro": grupo["fecha_libro"],
+        "fecha_banco": grupo["fecha_banco"],
+        "importe_libro": str(grupo["importe_libro"]),
+        "importe_banco": str(grupo["importe_banco"]),
+        "ids": sorted(grupo["ids_movimientos_banco"]),
+    }
+    return sha256(json.dumps(campos, sort_keys=True, ensure_ascii=True).encode()).hexdigest()[:20]
+
+
+def _validar_candidato(grupo, pares):
+    """El grupo debe referirse exclusivamente a pendientes actuales."""
+    por_banco = {p["banco"].id: p["banco"] for p in pares
+                 if p["estado"] == "Pendiente banco" and p["banco"]}
+    por_libro = {p["libro"].id: p["libro"] for p in pares
+                 if p["estado"] == "Pendiente libro" and p["libro"]}
+    ids = grupo["ids_movimientos_banco"]
+    if (not ids or len(ids) < 2 or len(ids) != len(set(ids))
+            or grupo["libro_id"] not in por_libro
+            or any(x not in por_banco for x in ids)):
+        raise RevisionAgrupacionError("La propuesta ya no corresponde a movimientos pendientes.")
+    libro = por_libro[grupo["libro_id"]]
+    bancos = [por_banco[x] for x in ids]
+    dias = {b.fecha for b in bancos}
+    if len(dias) != 1 or abs((libro.fecha - bancos[0].fecha).days) > 3:
+        raise RevisionAgrupacionError("Las fechas exceden la ventana de agrupación.")
+    if not all((b.importe > 0) == (libro.importe > 0) for b in bancos):
+        raise RevisionAgrupacionError("Hay importes con signo incompatible.")
+    suma = sum((b.importe for b in bancos), Decimal(0))
+    if (suma != libro.importe
+            or suma != Decimal(str(grupo["importe_banco"]))
+            or libro.importe != Decimal(str(grupo["importe_libro"]))):
+        raise RevisionAgrupacionError("La suma ya no coincide con el asiento del libro.")
+    return True
+
+
+def cobertura(pares, grupos, revisiones):
+    """Métricas ajustadas sin convertir las propuestas en exactas."""
+    banco_total = sum(p["estado"] == "Pendiente banco" for p in pares)
+    libro_total = sum(p["estado"] == "Pendiente libro" for p in pares)
+    usados_b, usados_l, confirmados = set(), set(), []
+    for grupo in grupos:
+        clave = clave_grupo(grupo)
+        revision = revisiones.get(clave, {})
+        if revision.get("decision") != "Validada por operador":
+            continue
+        # Recalcular la validez antes de contabilizar cobertura.
+        if grupo.get("conflicto"):
+            continue
+        try:
+            _validar_candidato(grupo, pares)
+        except RevisionAgrupacionError:
+            continue
+        ids = set(grupo["ids_movimientos_banco"])
+        if usados_b.intersection(ids) or grupo["libro_id"] in usados_l:
+            continue
+        confirmados.append(grupo)
+        usados_b.update(ids)
+        usados_l.add(grupo["libro_id"])
+    return {
+        "grupos_validados": len(confirmados),
+        "movimientos_banco_vinculados": len(usados_b),
+        "asientos_libro_vinculados": len(usados_l),
+        "pendientes_banco_originales": banco_total,
+        "pendientes_libro_originales": libro_total,
+        "pendientes_banco_ajustados": banco_total - len(usados_b),
+        "pendientes_libro_ajustados": libro_total - len(usados_l),
+        "ids_banco_vinculados": usados_b,
+        "ids_libro_vinculados": usados_l,
+        "grupos_validados_detalle": confirmados,
+    }
+
+
+def guardar_revisiones(grupos, pares, guardadas, cambios, *,
+                      revisor, documento_id, evidencia_verificada=False,
+                      puede_confirmar=True, ahora=None):
+    """Operación atómica: errores no devuelven aprobaciones parciales.
+
+    cambios: [{clave, decision, observaciones}]; no admite claves inventadas.
+    La identidad del revisor es DECLARADA, no autenticada.
+    """
+    if not documento_id or len(str(documento_id)) < 32:
+        raise RevisionAgrupacionError("Falta una identificación válida de documentos.")
+    if not str(revisor or "").strip():
+        raise RevisionAgrupacionError("Identificá quién revisó los comprobantes.")
+    disponibles = {clave_grupo(g): g for g in grupos}
+    if len(disponibles) != len(grupos):
+        raise RevisionAgrupacionError("Existen propuestas duplicadas.")
+    nuevas = {k: dict(v) for k, v in guardadas.items()}
+    eventos = []
+    fecha_iso = (ahora or datetime.now(timezone.utc)).isoformat()
+    for cambio in cambios:
+        clave = str(cambio.get("clave", ""))
+        if clave not in disponibles:
+            raise RevisionAgrupacionError("La propuesta no pertenece a esta conciliación.")
+        decision = cambio.get("decision")
+        if decision not in ESTADOS:
+            raise RevisionAgrupacionError("Estado de revisión inválido.")
+        nota = str(cambio.get("observaciones") or "").strip()
+        if len(nota) > 500:
+            raise RevisionAgrupacionError("Las observaciones superan 500 caracteres.")
+        previo = nuevas.get(clave, {}).get("decision", "Pendiente")
+        if (previo == decision and
+                nuevas.get(clave, {}).get("observaciones", "") == nota):
+            continue
+        if decision != "Pendiente" and not nota:
+            raise RevisionAgrupacionError("Explicá la decisión en Observaciones.")
+        grupo = disponibles[clave]
+        if decision == "Validada por operador":
+            if not evidencia_verificada:
+                raise RevisionAgrupacionError(
+                    "Para validar, confirmá que revisaste la evidencia documental.")
+            if not puede_confirmar:
+                raise RevisionAgrupacionError(
+                    "Hay advertencias de cuentas o saldos que impiden validar.")
+            if grupo.get("conflicto"):
+                raise RevisionAgrupacionError(
+                    "No se pueden validar grupos con propuestas superpuestas.")
+            _validar_candidato(grupo, pares)
+            for k, reg in nuevas.items():
+                if k == clave or reg.get("decision") != "Validada por operador":
+                    continue
+                otro = disponibles.get(k)
+                if not otro:
+                    continue
+                if (grupo["libro_id"] == otro["libro_id"] or
+                        set(grupo["ids_movimientos_banco"]) &
+                        set(otro["ids_movimientos_banco"])):
+                    raise RevisionAgrupacionError(
+                        "Un movimiento ya está validado en otra agrupación.")
+        nuevas[clave] = {
+            "decision": decision, "observaciones": nota,
+            "revisor_declarado": str(revisor).strip()[:100],
+            "fecha_utc": fecha_iso,
+            "documentos_sha256": str(documento_id),
+        }
+        eventos.append({
+            "fecha_utc": fecha_iso, "documentos_sha256": str(documento_id),
+            "grupo": clave, "libro_id": grupo["libro_id"],
+            "movimientos_banco": ", ".join(grupo["ids_movimientos_banco"]),
+            "decision_anterior": previo, "decision_nueva": decision,
+            "observaciones": nota,
+            "revisor_declarado": str(revisor).strip()[:100],
+            "identidad_autenticada": "No",
+        })
+    return nuevas, eventos
