@@ -286,8 +286,10 @@ def comparar_grupo(grupo,pares,filas):
         "total_nomina":sn,"total_debitos_banco":sd,
         "total_creditos_banco":sc,"neto_bancario":sb,
         "diferencia_nomina_vs_debitos":sn-sd,"estado":estado,
-        "importes_nomina_sin_banco":[(str(k),v) for k,v in sorted(faltantes.items())],
-        "importes_banco_sin_nomina":[(str(k),v) for k,v in sorted(extras.items())],
+        "importes_nomina_sin_banco":[(str(k.quantize(Decimal("0.01"))),v)
+                                    for k,v in sorted(faltantes.items())],
+        "importes_banco_sin_nomina":[(str(k.quantize(Decimal("0.01"))),v)
+                                    for k,v in sorted(extras.items())],
         "ajuste_credito_requiere_revision":bool(creditos)}
 
 
