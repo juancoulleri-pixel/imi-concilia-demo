@@ -231,9 +231,19 @@ def leer_libro_institucional(data, periodo):
             if tuple(map(int, (x["fecha"][:4], x["fecha"][5:7]))) == target
         ][:30],
         "asientos_intercalados_detalle": [
-            {"fila": r["fila"], "fecha": r["fecha"].isoformat(),
-             "debito": str(r["debito"]), "credito": str(r["credito"]),
-             "retencion": str(r["retencion"])}
+            {
+                "fila": r["fila"], "fecha": r["fecha"].isoformat(),
+                "debito": str(r["debito"]), "credito": str(r["credito"]),
+                "retencion": str(r["retencion"]),
+                "fecha_contexto_previa": next(
+                    (x["fecha"].isoformat() for x in reversed(registros)
+                     if x["fila"] < r["fila"] and
+                     (x["fecha"].year, x["fecha"].month) == target), None),
+                "fecha_contexto_siguiente": next(
+                    (x["fecha"].isoformat() for x in registros
+                     if x["fila"] > r["fila"] and
+                     (x["fecha"].year, x["fecha"].month) == target), None),
+            }
             for r in registros
             if r["fila"] in desfasadas
         ][:30],
