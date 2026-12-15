@@ -5,10 +5,14 @@ from xml.sax.saxutils import escape
 from revision_agrupaciones import (clave_grupo, cobertura, estados_conciliados,
                                    ESTADO_GRUPO_CONCILIADO)
 from compensaciones import hoja_compensaciones
+from revision_pendientes import (estado_complementario, hoja_casos, clave_caso,
+                                 ESTADO_LOTE, ESTADO_FECHA)
 
 def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                    revisiones_agrupadas=None, historial_agrupaciones=None,
-                   compensaciones=None):
+                   compensaciones=None, casos_complementarios=None,
+                   revisiones_casos=None, historial_casos=None,
+                   diagnostico_libro=None):
     # La tabla operativa muestra el ESTADO POSTERIOR a las validaciones.
     # El resultado automático se conserva solo para trazabilidad.
     if agrupaciones is not None:
@@ -20,6 +24,9 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                           grupo_conciliacion="", asiento_vinculado="")
                      for p in pares]
         cob = None
+    if casos_complementarios is not None:
+        efectivos = estado_complementario(
+            efectivos, casos_complementarios, revisiones_casos or {})
     cont = Counter(p["estado"] for p in efectivos)
     resumen = [
         ["IMI CONCILIA - BORRADOR / NO APROBADO", ""],
@@ -64,7 +71,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
             float(p["diferencia"]) if p["diferencia"] is not None else None,
             p["observacion"],
             "Validada por operador" if es_grupo else (
-                r.get("decision", "Pendiente") if p["revision"] else "No requiere"),
+                "Verificada por operador" if p["estado"] in (ESTADO_LOTE, ESTADO_FECHA)
+                else r.get("decision", "Pendiente") if p["revision"] else "No requiere"),
             r.get("comentario", ""),
             p["estado_automatico"],
             p["grupo_conciliacion"],
@@ -75,7 +83,9 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
         "Movimientos": [headers] + filas,
         "Por_revisar": [headers] + [
             fila for fila in filas
-            if fila[1] not in ("Conciliado exacto", ESTADO_GRUPO_CONCILIADO)
+            if fila[1] not in (
+                "Conciliado exacto", ESTADO_GRUPO_CONCILIADO,
+                ESTADO_LOTE, ESTADO_FECHA)
         ],
     }
     if agrupaciones is not None:
@@ -101,7 +111,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
             "Diferencia", "Conflicto", "Decisión operador", "Revisor declarado",
             "Fecha UTC", "Observaciones", "Fuente SHA256", "Validez de cobertura",
             "Tipo de grupo", "Cantidad débitos", "Cantidad créditos",
-            "Total débitos", "Total créditos"
+            "Total débitos", "Total créditos",
+            "Tipo de operación declarado", "Período beneficio declarado"
         ]]
         detalles = [[
             "Grupo", "Asiento libro", "ID movimiento banco", "Fecha banco",
@@ -128,6 +139,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                 grupo.get("cantidad_creditos", ""),
                 float(grupo.get("total_debitos", 0)),
                 float(grupo.get("total_creditos", 0)),
+                reg.get("tipo_operacion",""),
+                reg.get("periodo_beneficio",""),
             ])
             for banco_id in grupo["ids_movimientos_banco"]:
                 detalles.append([
@@ -139,7 +152,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
         historial = [[
             "Fecha UTC", "SHA256 documentos", "ID grupo", "Asiento libro",
             "IDs banco", "Decisión anterior", "Decisión nueva",
-            "Observaciones", "Revisor declarado", "Identidad autenticada"
+            "Observaciones", "Revisor declarado", "Identidad autenticada",
+            "Tipo operación declarado", "Período beneficio declarado"
         ]]
         for h in historial_agrupaciones or []:
             historial.append([
@@ -149,6 +163,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                 h.get("decision_anterior", ""), h.get("decision_nueva", ""),
                 h.get("observaciones", ""), h.get("revisor_declarado", ""),
                 h.get("identidad_autenticada", "No"),
+                h.get("tipo_operacion",""),
+                h.get("periodo_beneficio",""),
             ])
         hojas["Agrupaciones"] = filas_grupos
         hojas["Detalle_grupos"] = detalles
@@ -157,6 +173,60 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
         hojas["Compensaciones_posibles"] = hoja_compensaciones(compensaciones)
         resumen.append(["Reversos/compensaciones sugeridos (sin aprobar)",
                         len(compensaciones)])
+    if casos_complementarios is not None:
+        hojas.update(hoja_casos(casos_complementarios,
+                                revisiones_casos or {},historial_casos or []))
+        resumen.extend([
+            ["Casos complementarios verificados",
+             sum((revisiones_casos or {}).get(clave_caso(c),{})
+                 .get("decision")=="Verificado por operador"
+                 for c in casos_complementarios)],
+            ["Movimientos bancarios conciliados por bloques N:N",
+             sum(p["estado"]==ESTADO_LOTE and p["banco"] is not None
+                 for p in efectivos)],
+            ["Movimientos bancarios con fecha revisada",
+             sum(p["estado"]==ESTADO_FECHA and p["banco"] is not None
+                 for p in efectivos)],
+            ["Cambios de fecha no verificados",cont["Revisar fecha"]],
+        ])
+    if diagnostico_libro:
+        diagnostico=diagnostico_libro
+        claves=[
+            ("Saldos_observados","diagnostico_saldos",[
+                "Fila Excel","Fecha","Saldo anterior","Créditos","Débitos",
+                "Retenciones","Saldo esperado","Saldo registrado","Diferencia"]),
+            ("Retenciones_aisladas","retenciones_detalle",[
+                "Fila Excel","Fecha","Importe retención"]),
+            ("Fechas_intercaladas","asientos_intercalados_detalle",[
+                "Fila Excel","Fecha","Débitos","Créditos","Retenciones"]),
+        ]
+        for nombre,clave,encabezados in claves:
+            rows=[encabezados]
+            for item in diagnostico.get(clave,[]):
+                if clave=="diagnostico_saldos":
+                    rows.append([
+                        item["fila"],item["fecha"],
+                        float(item["saldo_previo"]),float(item["credito"]),
+                        float(item["debito"]),float(item["retencion"]),
+                        float(item["saldo_esperado"]),
+                        float(item["saldo_informado"]),
+                        float(item["diferencia"])])
+                elif clave=="retenciones_detalle":
+                    rows.append([item["fila"],item["fecha"],
+                                 float(item["importe"])])
+                else:
+                    rows.append([
+                        item["fila"],item["fecha"],float(item["debito"]),
+                        float(item["credito"]),float(item["retencion"])])
+            hojas[nombre]=rows
+        resumen.extend([
+            ["Diferencias de saldos del libro (diagnóstico)",
+             len(diagnostico.get("diagnostico_saldos",[]))],
+            ["Retenciones separadas del libro",
+             len(diagnostico.get("retenciones_detalle",[]))],
+            ["Fechas de otro período intercaladas",
+             len(diagnostico.get("asientos_intercalados_detalle",[]))],
+        ])
     return hojas
 
 def exportar_xlsx(hojas):
@@ -184,7 +254,8 @@ def exportar_xlsx(hojas):
 
 def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
                 revisiones_agrupadas=None, cotejo_nomina=None,
-                compensaciones=None):
+                compensaciones=None, casos_complementarios=None,
+                revisiones_casos=None, diagnostico_libro=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -232,6 +303,9 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
     if agrupaciones is not None:
         efectivos = estados_conciliados(
             pares, agrupaciones, revisiones_agrupadas or {})
+        if casos_complementarios is not None:
+            efectivos = estado_complementario(
+                efectivos,casos_complementarios,revisiones_casos or {})
         counts = Counter(p["estado"] for p in efectivos)
         c = cobertura(pares, agrupaciones, revisiones_agrupadas or {})
         data = [
@@ -245,6 +319,12 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
             ["Solo en libro", str(counts["Pendiente libro"])],
             ["Diferencias de fecha/importe", str(
                 counts["Revisar fecha"] + counts["Revisar importe"])],
+            ["Bloques de importes verificados (mov. banco)",
+             str(sum(p["estado"]==ESTADO_LOTE and p["banco"] is not None
+                     for p in efectivos))],
+            ["Desfases verificados (mov. banco)",
+             str(sum(p["estado"]==ESTADO_FECHA and p["banco"] is not None
+                     for p in efectivos))],
         ]
     else:
         efectivos = pares
@@ -296,6 +376,20 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
             story.append(Paragraph(
                 "Hay más agrupaciones: consultar detalle en Excel.",
                 styles["IMISmall"]))
+        story.append(Spacer(1, 12))
+    if diagnostico_libro:
+        dd=diagnostico_libro
+        story.append(Paragraph(
+            "<b>Observaciones sobre el libro banco (no corregidas)</b>",
+            styles["IMIBody"]))
+        story.append(Paragraph(
+            f'Diferencias de saldo: {len(dd.get("diagnostico_saldos", []))}; '
+            f'retenciones: {len(dd.get("retenciones_detalle", []))}; '
+            f'filas de otro periodo: '
+            f'{len(dd.get("asientos_intercalados_detalle", []))}. '
+            "Ver detalle y fila original en el Excel. "
+            "No son transferencias bancarias pendientes.",
+            styles["IMISmall"]))
         story.append(Spacer(1, 12))
     if compensaciones is not None:
         validos = sum(not p["ambiguo"] for p in compensaciones)
