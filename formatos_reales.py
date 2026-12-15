@@ -161,7 +161,7 @@ def leer_libro_institucional(data, periodo):
             raise ValueError(f"Libro banco: falta saldo en fila {fila}.")
         saldo = money(sal)
         if prev_saldo is not None and abs(prev_saldo + cred - deb - ret - saldo) > CENT:
-            fallas.append(fila)
+            fallas.append((fila, d))
         prev_saldo = saldo
         concepto = row[cols["beneficiario"]]
         ref = row[cols["expediente"]] if "expediente" in cols else None
@@ -190,6 +190,10 @@ def leer_libro_institucional(data, periodo):
     desfasadas = [r["fila"] for r in registros
                   if (r["fecha"].year, r["fecha"].month) != target and
                   del_mes[0]["fila"] <= r["fila"] <= del_mes[-1]["fila"]]
+    # El libro contiene varios meses: no atribuir al período elegido
+    # inconsistencias detectadas en otros meses del mismo Excel.
+    fallas_mes = [fila for fila, d in fallas if (d.year, d.month) == target]
+    fallas_otros = [fila for fila, d in fallas if (d.year, d.month) != target]
     avisos = []
     if desfasadas:
         avisos.append(f"{len(desfasadas)} asiento(s) de otro mes intercalados "
@@ -197,16 +201,21 @@ def leer_libro_institucional(data, periodo):
     if retenciones:
         avisos.append(f"{len(retenciones)} retención(es) no conciliadas "
                       "como transferencias bancarias.")
-    if fallas:
-        avisos.append(f"{len(fallas)} inconsistencia(s) en la cadena de saldos "
-                      "del libro: revisar fuente original.")
+    if fallas_mes:
+        avisos.append(f"{len(fallas_mes)} inconsistencia(s) de saldo "
+                      f"en {mes:02d}/{anio}: revisar filas del libro original.")
+    if fallas_otros:
+        avisos.append(f"{len(fallas_otros)} inconsistencia(s) de saldo "
+                      "fuera del período seleccionado; no se atribuyen a "
+                      f"{mes:02d}/{anio}, pero requieren revisión por separado.")
     return movimientos, {
         "formato": "Libro Banco institucional IMI",
         "cuenta": cuenta,
         "saldo_inicial": saldo_inicial,
         "saldo_final": del_mes[-1]["saldo"],
-        "saldo_coherente": not bool(fallas),
-        "errores_saldo": fallas[:20],
+        "saldo_coherente": not bool(fallas_mes),
+        "errores_saldo": fallas_mes[:20],
+        "errores_saldo_otros_periodos": fallas_otros[:20],
         "retenciones_cantidad": len(retenciones),
         "retenciones_total": sum((r["retencion"] for r in retenciones), Decimal(0)),
         "periodo": f"{mes:02d}/{anio}",
