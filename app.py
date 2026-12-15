@@ -324,8 +324,9 @@ with tab_concilia:
         estados = {x: sum(p["estado"] == x for p in pares_actualizados) for x in
                    ("Conciliado exacto", "Revisar fecha", "Revisar importe",
                     "Pendiente banco", "Pendiente libro")}
-        st.caption("ESTADO ACTUALIZADO: incluye agrupaciones confirmadas "
-                   "por el operador. No equivale a aprobación institucional.")
+        st.caption("ESTADO ACTUALIZADO: incluye agrupaciones 1:N y "
+                   "revisiones complementarias verificadas por operador. "
+                   "No equivale a aprobación institucional.")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Exactos individuales", estados["Conciliado exacto"])
         c2.metric("Banco conciliado por grupos 1:N",
@@ -340,6 +341,10 @@ with tab_concilia:
                        "no son coincidencias exactas automáticas.")
         c3.metric("Solo en extracto", estados["Pendiente banco"])
         c4.metric("Solo en libro", estados["Pendiente libro"])
+        st.caption(
+            f'Otras diferencias por revisar: '
+            f'{estados["Revisar fecha"] + estados["Revisar importe"]}. '
+            "No forman parte del contador «Solo en extracto/libro».")
         if (estados["Pendiente banco"] == 0
                 and estados["Pendiente libro"] == 0
                 and not (estados["Revisar fecha"] + estados["Revisar importe"])):
@@ -574,6 +579,117 @@ with tab_concilia:
             st.caption("Los movimientos ya pueden estar vinculados por el "
                        "importe neto del grupo, pero el carácter de reverso "
                        "sigue sujeto a validación documental.")
+        if casos_complementarios:
+            st.markdown("#### Importes repetidos y diferencias de fecha")
+            st.info("El motor detecta pares únicos con desfase y bloques N:N "
+                    "con el mismo valor repetido. Los bloques se pueden cotejar "
+                    "por cantidad y suma, pero NO asignan beneficiarios de "
+                    "forma individual. No se aprueba ninguna propuesta "
+                    "automáticamente.")
+            aviso_casos=st.session_state.pop("aviso_casos_guardado",None)
+            if aviso_casos:
+                st.success(aviso_casos)
+            resumen_casos=[]
+            for caso in casos_complementarios:
+                clave=clave_caso(caso)
+                reg=st.session_state.revisiones_casos.get(clave,{})
+                resumen_casos.append({
+                    "Caso":clave[:10], "Tipo":caso["tipo"],
+                    "Importe individual (ARS)":float(caso["importe"]),
+                    "Movimientos banco":caso["cantidad_banco"],
+                    "Asientos libro":caso["cantidad_libro"],
+                    "Fecha banco":", ".join(caso["fechas_banco"]),
+                    "Fecha libro":", ".join(caso["fechas_libro"]),
+                    "Estado":reg.get("decision","Pendiente"),
+                })
+            st.dataframe(pd.DataFrame(resumen_casos),hide_index=True,
+                         use_container_width=True)
+            salvedades_bloqueantes=bool(
+                not compatible or errores or saldos_errores
+                or not meta_l.get("saldo_coherente",True)
+                or meta_l.get("asientos_fuera_periodo_intercalados")
+                or not (meta_b.get("cuenta") and meta_l.get("cuenta")
+                        and cuenta_normalizada(meta_b.get("cuenta")) ==
+                        cuenta_normalizada(meta_l.get("cuenta"))))
+            if salvedades_bloqueantes:
+                st.error("REVISIÓN BLOQUEADA: el libro presenta diferencias "
+                         "de saldo, fechas intercaladas u otros controles "
+                         "no resueltos. Podés estudiar/rechazar propuestas, "
+                         "pero no marcarlas como conciliadas todavía.")
+            for caso in casos_complementarios:
+                clave=clave_caso(caso)
+                previo=st.session_state.revisiones_casos.get(clave,{})
+                with st.expander(
+                    f'{caso["tipo"]} · {caso["cantidad_banco"]} banco / '
+                    f'{caso["cantidad_libro"]} libro · '
+                    f'ARS {caso["importe"]} · '
+                    f'{previo.get("decision","Pendiente")}'):
+                    st.caption(caso["evidencia"])
+                    por_b={p["banco"].id:p["banco"] for p in pares
+                           if p["banco"] is not None}
+                    por_l={p["libro"].id:p["libro"] for p in pares
+                           if p["libro"] is not None}
+                    registros_caso=[]
+                    for id_b in caso["ids_banco"]:
+                        m=por_b[id_b]
+                        registros_caso.append({
+                            "Fuente":"Banco","ID":m.id,
+                            "Fecha":m.fecha.strftime("%d/%m/%Y"),
+                            "Importe":float(m.importe),
+                            "Descripción":m.concepto,
+                            "Referencia":m.referencia})
+                    for id_l in caso["ids_libro"]:
+                        m=por_l[id_l]
+                        registros_caso.append({
+                            "Fuente":"Libro","ID":m.id,
+                            "Fecha":m.fecha.strftime("%d/%m/%Y"),
+                            "Importe":float(m.importe),
+                            "Descripción":m.concepto,
+                            "Referencia":m.referencia})
+                    st.dataframe(pd.DataFrame(registros_caso),hide_index=True,
+                                 use_container_width=True)
+                    with st.form(
+                        f'caso_{clave}_{st.session_state.revision_casos_version}'):
+                        decision_caso=st.selectbox(
+                            "Decisión",list(ESTADOS_CASOS),
+                            index=list(ESTADOS_CASOS).index(
+                                previo.get("decision","Pendiente")))
+                        revisor_caso=st.text_input(
+                            "Revisor (declarado, sin autenticación)",
+                            value=previo.get("revisor_declarado",""),
+                            max_chars=100)
+                        observacion_caso=st.text_area(
+                            "Fundamento documental del cotejo",
+                            value=previo.get("observaciones",""),
+                            max_chars=500)
+                        evidencia_caso=st.checkbox(
+                            "Cotejé el libro y el extracto. Si los importes "
+                            "son repetidos, NO atribuyo un destinatario "
+                            "específico sin evidencia.")
+                        enviar_caso=st.form_submit_button(
+                            "Guardar revisión complementaria",type="primary")
+                    if enviar_caso:
+                        try:
+                            nuevas,ev=guardar_casos(
+                                casos_complementarios,pares,
+                                st.session_state.revisiones_casos,
+                                [{"clave":clave,"decision":decision_caso,
+                                  "observaciones":observacion_caso}],
+                                revisor=revisor_caso,
+                                documentos_sha256=st.session_state.documentos_id,
+                                evidencia_verificada=evidencia_caso,
+                                puede_confirmar=not salvedades_bloqueantes)
+                            st.session_state.revisiones_casos=nuevas
+                            st.session_state.historial_casos.extend(ev)
+                            st.session_state.aviso_casos_guardado=(
+                                f"Revisión registrada: {decision_caso}. "
+                                "No constituye aprobación contable." if ev
+                                else "No hay modificaciones en esta revisión.")
+                            st.session_state.revision_casos_version+=1
+                            st.session_state.pop("editor_revisiones",None)
+                            st.rerun()
+                        except RevisionComplementariaError as e:
+                            st.error(f"No se guardó: {e}")
         ajuste = cobertura(pares, grupos, st.session_state.revisiones_grupos)
         if grupos:
             st.markdown("#### Cobertura tras validaciones humanas")
@@ -588,10 +704,9 @@ with tab_concilia:
             st.caption("Las coincidencias exactas y los pendientes originales "
                        "permanecen sin modificar. Estos indicadores adicionales "
                        "reflejan exclusivamente revisiones humanas en esta sesión.")
-        # Resultados después de aplicar SOLO los grupos validados
-        # explícitamente por el operador. Se exportan localmente.
-        restantes = pendientes_detallados(
-            pares, grupos, st.session_state.revisiones_grupos)
+        # Pendientes tras TODAS las revisiones validadas: grupos 1:N
+        # y casos complementarios. El motor original no se modifica.
+        restantes = pendientes_efectivos(pares_actualizados)
         st.markdown("#### Qué movimientos siguen pendientes")
         st.caption("Estos son los movimientos que no tienen correspondencia "
                    "después de las agrupaciones validadas. El listado original "
@@ -642,12 +757,7 @@ with tab_concilia:
             mime="application/vnd.openxmlformats-officedocument."
                  "spreadsheetml.sheet",
             use_container_width=True)
-        usados_b = ajuste["ids_banco_vinculados"]
-        usados_l = ajuste["ids_libro_vinculados"]
-        revisar = [p for p in pares if p["revision"] and not (
-            (p["banco"] and p["banco"].id in usados_b)
-            or (p["libro"] and p["libro"].id in usados_l)
-        )]
+        revisar = [p for p in pares_actualizados if p["revision"]]
         st.markdown("#### Revisión operativa")
         if revisar:
             registros = []
@@ -673,7 +783,7 @@ with tab_concilia:
             if faltan:
                 st.warning(f"{faltan} resultados aún requieren revisión.")
         else:
-            st.success("No existen diferencias pendientes en este caso.")
+            st.success("No quedan movimientos pendientes para revisión operativa.")
 
 with tab_informe:
     st.subheader("Informes preliminares")
