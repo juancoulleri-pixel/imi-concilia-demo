@@ -167,3 +167,38 @@ def guardar_revisiones(grupos, pares, guardadas, cambios, *,
             "identidad_autenticada": "No",
         })
     return nuevas, eventos
+
+
+def pendientes_detallados(pares, grupos, revisiones):
+    """Devuelve operaciones todavía no vinculadas por revisión grupal.
+
+    Solo salidas locales de análisis; no modifica los estados originales.
+    No agrega documentos, personas o cuentas al código fuente.
+    """
+    estado = cobertura(pares, grupos, revisiones)
+    usados_b = estado["ids_banco_vinculados"]
+    usados_l = estado["ids_libro_vinculados"]
+    banco = []
+    libro = []
+    for par in pares:
+        mov_b = par.get("banco")
+        mov_l = par.get("libro")
+        if par["estado"] == "Pendiente banco" and mov_b and mov_b.id not in usados_b:
+            banco.append({
+                "ID": mov_b.id, "Fecha": mov_b.fecha.strftime("%d/%m/%Y"),
+                "Importe (ARS)": float(mov_b.importe),
+                "Descripción": mov_b.concepto,
+                "Referencia": mov_b.referencia,
+                "Situación": "Solo en extracto (sin vincular)",
+            })
+        if par["estado"] == "Pendiente libro" and mov_l and mov_l.id not in usados_l:
+            libro.append({
+                "ID": mov_l.id, "Fecha": mov_l.fecha.strftime("%d/%m/%Y"),
+                "Importe (ARS)": float(mov_l.importe),
+                "Descripción": mov_l.concepto,
+                "Referencia": mov_l.referencia,
+                "Situación": "Solo en libro (sin vincular)",
+            })
+    assert len(banco) == estado["pendientes_banco_ajustados"]
+    assert len(libro) == estado["pendientes_libro_ajustados"]
+    return {"banco": banco, "libro": libro}
