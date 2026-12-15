@@ -59,6 +59,34 @@ Para detener solo el contenedor de validación, desde su carpeta:
 6. Registrar errores, agrupaciones rechazadas, importes, tiempos y causas
    antes de decidir cambios adicionales.
 
+## Soporte documental de pagos masivos (becas)
+
+Para los pagos de becas, el respaldo puede ser un **expediente administrativo**
+con resolución, acto de autorización y **nómina de beneficiarios e importes**.
+No se exigen recibos individuales de transferencia si el procedimiento
+administrativo no los produce.
+
+La verificación del operador debe cotejar:
+- Resolución y nómina (período de becas, total, cantidad y distribución de
+  importes; identificación de beneficiarios cuando la información bancaria
+  lo permita).
+- Extracto bancario (fechas y movimientos realmente debitados/acreditados).
+- Libro banco (registro global y período contable).
+- Devoluciones o créditos compensatorios, que **no deben presumirse** como
+  reversos sin revisar su origen.
+
+Distinguir **comprobante de contabilidad del gasto** (autorización o registro
+del gasto) de **constancia de transferencia bancaria ejecutada**. La
+primera no sustituye la segunda; el extracto provee evidencia de movimientos,
+pero si carece de CBU/identificadores de destino no permite verificar por sí
+solo cada beneficiario individual. Una nómina con igual conjunto de montos
+es evidencia de consistencia, no prueba de titularidad del destino.
+
+El expediente de referencia y las observaciones se registran como texto del
+operador: el PDF sensible **no se carga al repositorio GitHub ni a la demo
+pública**. El OCR y la comparación automática de nóminas escaneadas quedan
+pendientes de homologación con la oficina usuaria.
+
 ## Validación humana de agrupaciones (nueva etapa)
 
 En la pestaña **03 · Conciliación**, la sección
