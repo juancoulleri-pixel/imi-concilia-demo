@@ -267,7 +267,12 @@ with tab_concilia:
                     "Fecha banco": g["fecha_banco"],
                     "Fecha libro": g["fecha_libro"],
                     "Movimientos banco": g["cantidad_movimientos_banco"],
-                    "Monto total banco": g["importe_banco"],
+                    "Tipo de grupo": g.get("tipo", "Mismo signo"),
+                    "Débitos": g.get("cantidad_debitos", 0),
+                    "Créditos": g.get("cantidad_creditos", 0),
+                    "Total débitos": g.get("total_debitos", ""),
+                    "Total créditos": g.get("total_creditos", ""),
+                    "Monto neto banco": g["importe_banco"],
                     "Monto asiento libro": g["importe_libro"],
                     "Conflicto": "Sí" if g["conflicto"] else "No",
                     "Estado": revision.get("decision", "Pendiente"),
@@ -304,8 +309,17 @@ with tab_concilia:
                     and p["banco"].id in banco_ids]
                     st.dataframe(pd.DataFrame(detalle), hide_index=True,
                                  use_container_width=True, height=300)
-                    st.caption("La suma exacta no demuestra que sean el mismo "
-                               "pago: contrastá los comprobantes.")
+                    if g.get("tipo") == "Neto con créditos compensatorios":
+                        st.warning(
+                            f'PROPUESTA NETA: {g["cantidad_debitos"]} débitos '
+                            f'({g["total_debitos"]} ARS) más '
+                            f'{g["cantidad_creditos"]} crédito(s) '
+                            f'({g["total_creditos"]} ARS). '
+                            "No sabemos si esos créditos son devoluciones: "
+                            "contrastá la identidad de las operaciones y sus "
+                            "comprobantes antes de validar.")
+                    st.caption("Una suma neta exacta no prueba que sean "
+                               "movimientos del mismo pago.")
                     if g["conflicto"]:
                         st.error("Propuesta superpuesta: no se puede validar "
                                  "hasta resolver el conflicto.")
@@ -329,7 +343,8 @@ with tab_concilia:
                             max_chars=500)
                         evidencia = st.checkbox(
                             "Confirmo que revisé la evidencia de TODOS los "
-                            "movimientos y el asiento del libro.",
+                            "movimientos, incluidos los créditos si existen, "
+                            "y el asiento del libro.",
                             value=False)
                         enviar = st.form_submit_button(
                             "Guardar decisión del grupo", type="primary")
