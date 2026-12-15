@@ -851,6 +851,11 @@ with tab_nominas:
                                           if valor == original_valor else
                                           "Corregido por operador"),
                             })
+                        if revisado and any(not z["importe"] for z in nuevos):
+                            raise NominaError(
+                                "No podés marcar la nómina como revisada "
+                                "si quedan filas sin importe. Completá todos "
+                                "los valores o guardá sin marcar la revisión.")
                         st.session_state.nomina_filas_corregidas = nuevos
                         st.session_state.nomina_revisado = revisado
                         st.session_state.nomina_cotejo = None
