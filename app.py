@@ -12,7 +12,7 @@ from generar_demo import crear_casos, generar_expedientes_ficticios
 from catalogo_bancos import catalogo_bancos
 from identificacion_bancos import (identificar_banco, leer_registro,
                                    registrar_cuenta, enmascarar_cuenta,
-                                   IdentificacionError)
+                                   detectar_marca_visual_pdf, IdentificacionError)
 from compensaciones import compensaciones_de_grupos
 from expedientes import procesar_archivos, exportar_libro_banco, EXTENSIONES
 from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
@@ -119,6 +119,7 @@ with tab_docs:
 banco_detectado = {"estado": "no_identificado", "codigo": None,
                   "nombre": None, "detalle": ""}
 cabecera = ""
+marca_visual = {}
 registro_privado = {}
 error_registro = ""
 if MODO_PRIVADO:
@@ -132,12 +133,27 @@ if archivo_b:
     try:
         if archivo_b.name.lower().endswith(".pdf"):
             import pdfplumber
-            with pdfplumber.open(BytesIO(archivo_b.getvalue())) as pdf:
+            data_banco = archivo_b.getvalue()
+            with pdfplumber.open(BytesIO(data_banco)) as pdf:
                 cabecera = (pdf.pages[0].extract_text() or "") if pdf.pages else ""
+            if MODO_PRIVADO:
+                # Cache por hash de archivo, en memoria de la sesión.
+                # Nunca almacenamos el texto de terceros extraído por OCR:
+                # solo la entidad que coincide en la zona del logotipo.
+                marca_sha = hashlib.sha256(data_banco).hexdigest()
+                registro_marca = st.session_state.get("registro_marca_visual")
+                if (not registro_marca or
+                        registro_marca.get("sha") != marca_sha):
+                    marca_visual = detectar_marca_visual_pdf(data_banco)
+                    st.session_state.registro_marca_visual = {
+                        "sha": marca_sha, "valor": marca_visual}
+                else:
+                    marca_visual = registro_marca["valor"]
         else:
             cabecera = cabecera_extracto(archivo_b.name, archivo_b.getvalue())
         banco_detectado = identificar_banco(
-            cabecera, registro=registro_privado if MODO_PRIVADO else {})
+            cabecera, registro=registro_privado if MODO_PRIVADO else {},
+            marca_visual=marca_visual)
     except Exception as error_banco:
         banco_detectado["detalle"] = f"No pudo leerse la cabecera: {error_banco}"
 mov_b, mov_l, meta_b, meta_l = [], [], {}, {}
@@ -163,7 +179,8 @@ if archivo_b and archivo_l:
             mov_b, meta_b = leer_extracto_tabular(archivo_b.name, archivo_b.getvalue())
         banco_detectado = identificar_banco(
             cabecera, cuenta_titular=meta_b.get("cuenta"),
-            registro=registro_privado if MODO_PRIVADO else {})
+            registro=registro_privado if MODO_PRIVADO else {},
+            marca_visual=marca_visual)
         if banco_detectado["estado"] == "conflicto":
             errores.append("Entidad bancaria: hay evidencias contradictorias. "
                            "Revisá el banco del extracto.")
