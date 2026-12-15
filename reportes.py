@@ -58,7 +58,9 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
             "ID grupo", "Asiento libro", "Fecha libro", "Fecha banco",
             "Cantidad mov. banco", "Total banco", "Importe libro",
             "Diferencia", "Conflicto", "Decisión operador", "Revisor declarado",
-            "Fecha UTC", "Observaciones", "Fuente SHA256", "Validez de cobertura"
+            "Fecha UTC", "Observaciones", "Fuente SHA256", "Validez de cobertura",
+            "Tipo de grupo", "Cantidad débitos", "Cantidad créditos",
+            "Total débitos", "Total créditos"
         ]]
         detalles = [[
             "Grupo", "Asiento libro", "ID movimiento banco", "Fecha banco",
@@ -80,6 +82,11 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                 reg.get("documentos_sha256", ""),
                 "Contabilizada en métricas" if clave in grupos_cubiertos
                 else "Sin cobertura validada",
+                grupo.get("tipo", "Mismo signo"),
+                grupo.get("cantidad_debitos", ""),
+                grupo.get("cantidad_creditos", ""),
+                float(grupo.get("total_debitos", 0)),
+                float(grupo.get("total_creditos", 0)),
             ])
             for banco_id in grupo["ids_movimientos_banco"]:
                 detalles.append([
@@ -210,7 +217,9 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
             reg = regs.get(clave, {})
             msg = (
                 f'{g["libro_id"]}: {g["cantidad_movimientos_banco"]} '
-                f'movimientos, ARS {g["importe_banco"]}; '
+                f'movimientos, neto ARS {g["importe_banco"]}; '
+                f'tipo: {g.get("tipo", "Mismo signo")}; '
+                f'créditos ARS {g.get("total_creditos", "0")}; '
                 f'estado: {reg.get("decision", "Pendiente")}; '
                 f'revisor declarado: {reg.get("revisor_declarado", "-")}; '
                 f'observaciones: {reg.get("observaciones", "")[:160]}'
