@@ -47,8 +47,28 @@ def _validar_candidato(grupo, pares):
     dias = {b.fecha for b in bancos}
     if len(dias) != 1 or abs((libro.fecha - bancos[0].fecha).days) > 3:
         raise RevisionAgrupacionError("Las fechas exceden la ventana de agrupación.")
-    if not all((b.importe > 0) == (libro.importe > 0) for b in bancos):
-        raise RevisionAgrupacionError("Hay importes con signo incompatible.")
+    tipo = grupo.get("tipo", "Mismo signo")
+    if tipo == "Mismo signo":
+        if not all((b.importe > 0) == (libro.importe > 0) for b in bancos):
+            raise RevisionAgrupacionError("Hay importes con signo incompatible.")
+    elif tipo == "Neto con créditos compensatorios":
+        debitos = [b for b in bancos if b.importe < 0]
+        creditos = [b for b in bancos if b.importe > 0]
+        if not debitos or not creditos:
+            raise RevisionAgrupacionError(
+                "La propuesta neta requiere débitos y créditos de compensación.")
+    else:
+        raise RevisionAgrupacionError("Tipo de agrupación no reconocido.")
+    if grupo.get("cantidad_debitos") is not None and (
+            sum(b.importe < 0 for b in bancos) != grupo["cantidad_debitos"]
+            or sum(b.importe > 0 for b in bancos) != grupo["cantidad_creditos"]):
+        raise RevisionAgrupacionError("La composición de débitos y créditos cambió.")
+    if (grupo.get("total_debitos") is not None and
+            (sum((b.importe for b in bancos if b.importe < 0), Decimal(0))
+             != Decimal(str(grupo["total_debitos"]))
+             or sum((b.importe for b in bancos if b.importe > 0), Decimal(0))
+             != Decimal(str(grupo["total_creditos"])))):
+        raise RevisionAgrupacionError("Los subtotales de la propuesta cambiaron.")
     suma = sum((b.importe for b in bancos), Decimal(0))
     if (suma != libro.importe
             or suma != Decimal(str(grupo["importe_banco"]))
