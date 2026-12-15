@@ -177,7 +177,7 @@ def exportar_xlsx(hojas):
     return buf.getvalue()
 
 def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
-                revisiones_agrupadas=None):
+                revisiones_agrupadas=None, cotejo_nomina=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -289,6 +289,25 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
             story.append(Paragraph(
                 "Hay más agrupaciones: consultar detalle en Excel.",
                 styles["IMISmall"]))
+        story.append(Spacer(1, 12))
+    if cotejo_nomina is not None:
+        st_n = cotejo_nomina
+        story.append(Paragraph(
+            "<b>Cotejo documental de nómina (sin aprobación)</b>",
+            styles["IMIBody"]))
+        story.append(Paragraph(
+            escape(
+                f'Asiento {st_n.get("libro_id","")}; '
+                f'filas nómina {st_n.get("cantidad_nomina",0)}; '
+                f'importes coincidentes {st_n.get("coincidencias_por_importe",0)}; '
+                f'OCR incompleto {st_n.get("filas_ocr_pendientes",0)}; '
+                f'importes sin débito {st_n.get("faltan_en_banco",0)}; '
+                f'débitos extra {st_n.get("extras_en_banco",0)}.'
+            ),styles["IMISmall"]))
+        story.append(Paragraph(
+            "Coincidir en importes no prueba identidad de beneficiarios. "
+            "Revisar expediente original y posibles créditos compensatorios.",
+            styles["IMISmall"]))
         story.append(Spacer(1, 12))
     story.append(Paragraph("<b>Movimientos para revisar</b>", styles["IMIBody"]))
     sin_resolver = [x for x in efectivos if x["revision"]]
