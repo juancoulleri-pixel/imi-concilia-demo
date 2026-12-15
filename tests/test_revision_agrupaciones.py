@@ -8,7 +8,8 @@ import pytest
 from core import Movimiento, conciliar
 from formatos_reales import sugerir_agrupaciones
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
-    guardar_revisiones, cobertura, pendientes_detallados)
+    guardar_revisiones, cobertura, pendientes_detallados, estados_conciliados,
+    ESTADO_GRUPO_CONCILIADO)
 from reportes import preparar_hojas, exportar_pdf, exportar_xlsx
 
 DOC_ID = "a" * 64
@@ -256,3 +257,111 @@ def test_becas_mixtas_no_sugieren_netos_sin_coincidencia():
                    "Becas ficticias", None, "CCC"),
     ]
     assert sugerir_agrupaciones(conciliar(banco, libro)) == []
+
+
+
+def test_estado_actual_en_excel_no_muestra_pendientes_ya_conciliados():
+    """El defecto denunciado: movimientos validados seguían en Por_revisar."""
+    pares, grupos = ejemplo()
+    guardadas, eventos = guardar(pares, grupos)
+    finales = estados_conciliados(pares, grupos, guardadas)
+    assert sum(p["estado"] == "Conciliado exacto" for p in finales) == 1
+    assert sum(p["estado"] == ESTADO_GRUPO_CONCILIADO for p in finales) == 3
+    assert sum(p["estado"] == "Pendiente banco" for p in finales) == 0
+    assert sum(p["estado"] == "Pendiente libro" for p in finales) == 0
+    assert sum(p["estado"] == "Pendiente banco" for p in pares) == 2
+    # Conciliación automática permanece intacta para trazabilidad.
+    assert next(p for p in finales if p["id"] == "B001-_")["estado_automatico"] == "Pendiente banco"
+    meta = {"periodo": "05/2026", "banco": "Banco Ficticio",
+            "cuenta_oculta": "****0000", "extracto": "ejemplo.pdf",
+            "libro": "ejemplo.xlsx"}
+    hojas = preparar_hojas(
+        pares, {}, meta, agrupaciones=grupos,
+        revisiones_agrupadas=guardadas, historial_agrupaciones=eventos)
+    assert len(hojas["Por_revisar"]) == 1  # Encabezado, 0 movimientos.
+    assert {r[1] for r in hojas["Movimientos"][1:]} == {
+        "Conciliado exacto", ESTADO_GRUPO_CONCILIADO}
+    assert all("Pendiente banco" != r[1] for r in hojas["Movimientos"][1:])
+    assert ["Solo en extracto (pendientes)", 0] in hojas["Resumen"]
+    assert ["Solo en libro (pendientes)", 0] in hojas["Resumen"]
+    # Los 2 movimientos + 1 asiento grupal constan conciliados; auditoría se conserva.
+    xlsx = exportar_xlsx(hojas)
+    w = load_workbook(BytesIO(xlsx))
+    assert w["Por_revisar"].max_row == 1
+    assert w["Movimientos"]["M3"].value == "Pendiente banco"
+    assert w["Movimientos"]["B3"].value == ESTADO_GRUPO_CONCILIADO
+    assert exportar_pdf(
+        pares, {}, meta, agrupaciones=grupos,
+        revisiones_agrupadas=guardadas).startswith(b"%PDF")
+
+
+def test_revocacion_restituye_estado_pendiente_en_tablas_y_reportes():
+    pares, grupos = ejemplo()
+    aprobadas, _ = guardar(pares, grupos)
+    revocadas, eventos = guardar_revisiones(
+        grupos, pares, aprobadas, cambio(grupos, "Pendiente", "Revocación"),
+        revisor="Operador prueba", documento_id=DOC_ID)
+    finales = estados_conciliados(pares, grupos, revocadas)
+    assert sum(x["estado"] == "Pendiente banco" for x in finales) == 2
+    assert sum(x["estado"] == "Pendiente libro" for x in finales) == 1
+    hojas = preparar_hojas(
+        pares, {}, {"periodo": "05/2026"}, agrupaciones=grupos,
+        revisiones_agrupadas=revocadas, historial_agrupaciones=eventos)
+    assert len(hojas["Por_revisar"]) == 4
+
+
+def test_dos_grupos_mas_exactos_reconcilian_106_movimientos_ficticios():
+    """Modelo sintético de 52+50 movimientos y 4 exactos, sin datos reales."""
+    banco = [
+        Movimiento("B" + str(i).zfill(3), date(2026, 7, 22),
+                   Decimal("-100"), "Beca ficticia", None, str(i))
+        for i in range(1, 52)
+    ] + [
+        Movimiento("B052", date(2026, 7, 22),
+                   Decimal("100"), "Crédito ficticio", None, "REV")
+    ] + [
+        Movimiento("B" + str(i).zfill(3), date(2026, 7, 27),
+                   Decimal("-200"), "Beca ficticia", None, str(i))
+        for i in range(53, 103)
+    ] + [
+        Movimiento("B" + str(i).zfill(3), date(2026, 7, 30),
+                   Decimal(1000 * (i - 102)), "Aporte ficticio", None, str(i))
+        for i in range(103, 107)
+    ]
+    libro = [
+        Movimiento("L001", date(2026, 7, 21),
+                   Decimal("-5000"), "Pago de bolsillo ficticio", None, "EXP-A"),
+        Movimiento("L002", date(2026, 7, 27),
+                   Decimal("-10000"), "Pago de bolsillo ficticio", None, "EXP-B"),
+    ] + [
+        Movimiento("L" + str(i-100).zfill(3), date(2026, 7, 30),
+                   Decimal(1000*(i-102)), "Aporte ficticio", None, str(i))
+        for i in range(103, 107)
+    ]
+    pares = conciliar(banco, libro)
+    grupos = sugerir_agrupaciones(pares)
+    assert len(banco) == 106
+    assert len(libro) == 6
+    assert len(grupos) == 2
+    assert sum(p["estado"] == "Conciliado exacto" for p in pares) == 4
+    pendientes_banco = sum(p["estado"] == "Pendiente banco" for p in pares)
+    assert pendientes_banco == 102
+    estado, eventos = guardar_revisiones(
+        grupos, pares, {}, [{
+            "clave": clave_grupo(g),
+            "decision": "Validada por operador",
+            "observaciones": "Evidencia de prueba revisada",
+        } for g in grupos], revisor="Operador ficticio", documento_id=DOC_ID,
+        evidencia_verificada=True)
+    assert len(eventos) == 2
+    final = estados_conciliados(pares, grupos, estado)
+    assert sum(p["estado"] == "Conciliado exacto" for p in final) == 4
+    assert sum(p["estado"] == ESTADO_GRUPO_CONCILIADO for p in final) == 104
+    assert all(p["estado"] not in ("Pendiente banco", "Pendiente libro")
+               for p in final)
+    hojas = preparar_hojas(
+        pares, {}, {"periodo": "07/2026"}, agrupaciones=grupos,
+        revisiones_agrupadas=estado, historial_agrupaciones=eventos)
+    assert ["Movimientos banco conciliados por agrupación", 102] in hojas["Resumen"]
+    assert ["Asientos del libro conciliados por agrupación", 2] in hojas["Resumen"]
+    assert len(hojas["Por_revisar"]) == 1
