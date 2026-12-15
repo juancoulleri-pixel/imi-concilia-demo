@@ -15,7 +15,8 @@ from extractos_tabulares import leer_extracto_tabular, cabecera_extracto
 from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 from formatos_reales import leer_extracto_pdf, leer_libro_auto, sugerir_agrupaciones
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
-                                  cobertura, guardar_revisiones, ESTADOS)
+                                  cobertura, guardar_revisiones,
+                                  pendientes_detallados, ESTADOS)
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="IMI Concilia | Demo", page_icon="🏦", layout="wide")
@@ -384,6 +385,60 @@ with tab_concilia:
             st.caption("Las coincidencias exactas y los pendientes originales "
                        "permanecen sin modificar. Estos indicadores adicionales "
                        "reflejan exclusivamente revisiones humanas en esta sesión.")
+        # Resultados después de aplicar SOLO los grupos validados
+        # explícitamente por el operador. Se exportan localmente.
+        restantes = pendientes_detallados(
+            pares, grupos, st.session_state.revisiones_grupos)
+        st.markdown("#### Qué movimientos siguen pendientes")
+        st.caption("Estos son los movimientos que no tienen correspondencia "
+                   "después de las agrupaciones validadas. El listado original "
+                   "del motor de reglas no se altera.")
+        st.markdown(
+            f'**Solo en extracto bancario: {len(restantes["banco"])}**'
+        )
+        if restantes["banco"]:
+            st.dataframe(pd.DataFrame(restantes["banco"]),
+                         hide_index=True, use_container_width=True, height=340)
+        else:
+            st.success("No hay movimientos del extracto sin vincular.")
+        st.markdown(
+            f'**Solo en libro banco: {len(restantes["libro"])}**'
+        )
+        if restantes["libro"]:
+            st.dataframe(pd.DataFrame(restantes["libro"]),
+                         hide_index=True, use_container_width=True, height=180)
+        else:
+            st.success("No hay asientos del libro sin vincular.")
+        resumen_pendientes = [
+            ["IMI CONCILIA - PENDIENTES / BORRADOR", ""],
+            ["Período", mov_b[0].fecha.strftime("%m/%Y")],
+            ["Movimientos solo en extracto", len(restantes["banco"])],
+            ["Asientos solo en libro", len(restantes["libro"])],
+            ["Grupos validados experimentalmente", ajuste["grupos_validados"]],
+            ["IMPORTANTE", "Revisión experimental; no es aprobación contable"],
+        ]
+        campos_pendientes = [
+            "ID", "Fecha", "Importe (ARS)", "Descripción",
+            "Referencia", "Situación"
+        ]
+        xlsx_pendientes = exportar_xlsx({
+            "Resumen": resumen_pendientes,
+            "Solo_extracto": [campos_pendientes] + [
+                [fila[c] for c in campos_pendientes]
+                for fila in restantes["banco"]
+            ],
+            "Solo_libro": [campos_pendientes] + [
+                [fila[c] for c in campos_pendientes]
+                for fila in restantes["libro"]
+            ],
+        })
+        st.download_button(
+            "Descargar pendientes restantes (Excel)",
+            data=xlsx_pendientes,
+            file_name="IMI_Concilia_Pendientes_Revision.xlsx",
+            mime="application/vnd.openxmlformats-officedocument."
+                 "spreadsheetml.sheet",
+            use_container_width=True)
         usados_b = ajuste["ids_banco_vinculados"]
         usados_l = ajuste["ids_libro_vinculados"]
         revisar = [p for p in pares if p["revision"] and not (
