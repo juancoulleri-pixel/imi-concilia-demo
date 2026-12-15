@@ -54,6 +54,45 @@ Para detener solo el contenedor de validación, desde su carpeta:
 6. Registrar errores, agrupaciones rechazadas, importes, tiempos y causas
    antes de decidir cambios adicionales.
 
+## Validación humana de agrupaciones (nueva etapa)
+
+En la pestaña **03 · Conciliación**, la sección
+**Revisión de conciliaciones agrupadas** ahora permite:
+
+1. Desplegar el detalle de movimientos de cada grupo (fecha, importe,
+   referencia, descripción). Revisar la correspondencia real de todos ellos
+   contra los documentos pertinentes; **una suma igual no alcanza para
+   afirmar que pertenecen a un mismo pago**.
+2. Indicar el **revisor declarado**. Esta app todavía **NO autentica** la
+   identidad y no registra aprobación institucional.
+3. Cambiar el estado de cada propuesta entre **Pendiente**,
+   **Validada por operador** y **Rechazada**, agregando una observación
+   que explique qué comprobantes respaldan la decisión o su rechazo.
+4. Para validar, marcar la declaración explícita de que se contrastó la
+   evidencia documental y guardar el formulario. Si hay conflictos,
+   importes alterados, fechas fuera de ventana o cuentas/saldos
+   incompatibles, la confirmación se rechaza.
+5. Consultar los indicadores adicionales: grupos validados,
+   movimientos bancarios vinculados y pendientes restantes.
+   **Las coincidencias exactas originales NO se alteran.**
+6. Ir a **04 · Informe** y descargar PDF o Excel. El Excel incorpora hojas
+   **Agrupaciones**, **Detalle_grupos** y **Historial_grupos**.
+   Los campos de identificación del revisor son declarados, no
+   autenticados. El documento es siempre borrador no aprobado.
+
+Para el caso observado de julio, tras verificar y confirmar la agrupación
+de **50 transferencias con un asiento de libro**, lo esperado es que
+el indicador adicional muestre 50 movimientos bancarios vinculados
+y 52 pendientes bancarios por revisar, mientras las métricas originales
+de conciliaciones exactas mantienen el valor 4.
+
+**Persistencia:** la aplicación conserva las decisiones únicamente en
+memoria de sesión de Streamlit. Antes de cerrar, descargar el Excel
+con el historial si necesitás conservar una evidencia de la prueba.
+No hay una base de datos institucional, una firma digital ni un servicio
+de autorización. Al cambiar cualquiera de los dos archivos, el historial
+de esa pareja se reinicia deliberadamente.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
