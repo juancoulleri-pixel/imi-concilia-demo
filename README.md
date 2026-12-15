@@ -104,3 +104,11 @@ docker compose up --build -d
 Abrir http://localhost:8501 en la PC. Para ver los registros, ejecutar `docker compose logs -f`; para apagar, `docker compose down`. El contenedor está asociado solo a 127.0.0.1 por seguridad.
 
 [Guía de Docker, OCR y despliegue privado](docs/DESPLIEGUE_DOCKER.md).
+
+## Validación experimental de formatos institucionales (rama feature/v3-formatos-reales)
+
+Incluye adaptadores para extractos PDF digitales y para la hoja principal de los libros banco institucionales, con retenciones separadas, alertas de saldos y sugerencias de agrupaciones 1:N. No utiliza JEV ni modifica asientos, no aprueba conciliaciones y no introduce datos institucionales en el repositorio.
+
+Para mantener la v3 estable en el puerto 8501, esta rama utiliza **otro contenedor** en **http://localhost:8502**; es necesario habilitar explícitamente la variable de entorno **IMI_ENTORNO_PRIVADO=true** únicamente en una instalación local autorizada y sin acceso de Internet. Esta variable no es autenticación ni un control de seguridad de red.
+
+Instrucciones: [docs/VALIDACION_FORMATOS_REALES.md](docs/VALIDACION_FORMATOS_REALES.md).
