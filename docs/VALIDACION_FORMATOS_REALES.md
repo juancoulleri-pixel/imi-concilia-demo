@@ -14,8 +14,13 @@ No reemplaza las ramas main ni release/v3-sin-jev.
   automática, con avisos de inconsistencias y fechas de otro mes intercaladas.
 - Sugerencias agrupadas 1:N para varios movimientos bancarios pendientes de
   un mismo día que suman exactamente un asiento pendiente del libro, con
-  hasta tres días de desfase. Las sugerencias NO modifican estados, ni
-  certifican o aprueban conciliaciones.
+  hasta tres días de desfase. Además de pagos del mismo signo, admite
+  **sumas netas con débitos y créditos** (p. ej. pagos de becas con un abono
+  compensatorio). Muestra cantidades y subtotales por signo.
+  **La coincidencia neta NO demuestra que el crédito sea una devolución**:
+  puede pertenecer a otro concepto. El revisor debe cotejar los comprobantes
+  y confirmar la vinculación antes de aceptar la sugerencia. No se realizan
+  conciliaciones ni aprobaciones automáticas.
 - Compatibilidad con la maqueta original y los cuatro casos ficticios.
 
 ## Ejecutar sin modificar la v3 estable
