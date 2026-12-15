@@ -497,6 +497,9 @@ with tab_concilia:
                     "Monto asiento libro": g["importe_libro"],
                     "Conflicto": "Sí" if g["conflicto"] else "No",
                     "Estado": revision.get("decision", "Pendiente"),
+                    "Alcance": ("Operativa parcial; mes pendiente"
+                                if revision.get("validacion_parcial") else
+                                "Operativa"),
                     "Tipo declarado": revision.get("tipo_operacion", ""),
                     "Período beneficio": revision.get("periodo_beneficio", ""),
                     "Observaciones": revision.get("observaciones", ""),
@@ -903,9 +906,19 @@ with tab_informe:
              if codigo_elegido else "No identificado"))
         if metodo_banco:
             banco_informe += " · " + metodo_banco
+        cierre_reporte = estado_cierre_mensual(
+            meta_l, cuentas_compatibles=compatible,
+            errores=errores, saldos_extracto_errores=saldos_errores)
         meta = {"banco":banco_informe, "periodo":periodo,
                 "cuenta_oculta":"****"+cuenta[-4:] if cuenta else "No verificada",
-                "extracto":archivo_b.name, "libro":archivo_l.name}
+                "extracto":archivo_b.name, "libro":archivo_l.name,
+                "cierre_mensual": (
+                    "Sin observaciones bloqueantes - NO APROBADO"
+                    if cierre_reporte["habilitado"] else
+                    "BLOQUEADO - salvedades pendientes"),
+                "razones_cierre": " ".join(cierre_reporte["razones"]),
+                "primera_fecha_riesgo": (
+                    cierre_reporte["primera_fecha_riesgo"] or "")}
         hojas_informe = preparar_hojas(
             pares, st.session_state.revisiones, meta,
             agrupaciones=grupos,
