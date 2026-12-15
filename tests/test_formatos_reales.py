@@ -85,7 +85,9 @@ def test_libro_retenciones_y_cuenta():
     assert ml["retenciones_cantidad"] == 1
     assert ml["retenciones_total"] == Decimal(100)
     assert ml["saldo_coherente"]
-    assert all(m.importe != Decimal(-100) for m in libro)
+    # Hay otro débito legítimo de -100; lo importante es excluir el asiento
+    # de retención por su naturaleza, no por su importe.
+    assert not any("RETENCION FICTICIA" in m.concepto for m in libro)
 
 
 def test_grupo_es_solo_sugerencia_no_muta_pares():
