@@ -105,6 +105,37 @@ No hay una base de datos institucional, una firma digital ni un servicio
 de autorización. Al cambiar cualquiera de los dos archivos, el historial
 de esa pareja se reinicia deliberadamente.
 
+## Estado operativo después de las validaciones
+
+Las conciliaciones 1:N confirmadas por el operador ya **no aparecen como
+«Pendiente banco» o «Pendiente libro»**. El sistema calcula el estado actual
+desde las confirmaciones válidas, sin modificar el algoritmo original:
+
+- Coincidencias individuales: **Conciliado exacto**.
+- Movimientos bancarios y asientos incluidos en agrupaciones confirmadas:
+  **Conciliado por agrupación**.
+- Movimientos que siguen sin vincular: **Pendiente banco** o
+  **Pendiente libro** (en pantalla: «Solo en extracto»/«Solo en libro»).
+
+El resumen principal de 03 - Conciliación muestra los **pendientes actuales**.
+El diagnóstico original permanece en un panel desplegable de auditoría.
+El Excel descargado desde 04 - Informe refleja la misma información:
+«Movimientos» muestra el **Estado actual**, «Por_revisar» contiene
+**únicamente los casos que todavía necesitan intervención** y en las
+columnas finales de «Movimientos» se guarda el estado inicial del motor,
+ID del grupo y asiento vinculado.
+
+**Ejemplo sintético de cobertura completa:** 106 movimientos del banco,
+cuatro coincidencias individuales y 102 movimientos bancarios de
+agrupaciones validadas ⇒ **0 pendientes**. Los dos asientos de libro
+vinculados por grupos se contabilizan aparte: no deben sumarse a los 106
+movimientos bancarios.
+
+La vista es una conciliación **experimental revisada por operador**;
+no constituye una aprobación institucional ni certificación contable.
+Al revocar una validación los movimientos recuperan su estado pendiente
+tanto en pantalla como en los nuevos reportes.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
