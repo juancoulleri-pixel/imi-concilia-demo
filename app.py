@@ -271,78 +271,26 @@ with tab_concilia:
                     "Estado": revision.get("decision", "Pendiente"),
                     "Observaciones": revision.get("observaciones", ""),
                 })
-            st.caption("Método: suma exacta de transferencias pendientes de "
-                       "igual signo y día; desfase máximo de tres días. "
-                       "El operador debe verificar cada operación.")
-            with st.form(
-                f"form_grupos_{st.session_state.documentos_id[:12]}_"
-                f"{st.session_state.revision_grupos_version}"
-            ):
-                revisor = st.text_input(
-                    "Revisor (nombre declarado; esta demo no autentica identidad)",
-                    max_chars=100, key="revisor_grupos_nombre")
-                edit_grupos = st.data_editor(
-                    pd.DataFrame(datos_grupos), hide_index=True,
-                    use_container_width=True, num_rows="fixed",
-                    disabled=["ID", "Asiento libro", "Fecha banco", "Fecha libro",
-                              "Movimientos banco", "Monto total banco",
-                              "Monto asiento libro", "Conflicto"],
-                    column_config={
-                        "Estado": st.column_config.SelectboxColumn(
-                            "Estado", options=list(ESTADOS), required=True),
-                        "Observaciones": st.column_config.TextColumn(
-                            "Observaciones (respaldo consultado)", max_chars=500),
-                    },
-                )
-                verifique = st.checkbox(
-                    "Para VALIDAR: contrasté con evidencia documental cada "
-                    "movimiento del grupo y el asiento del libro.",
-                    value=False)
-                guardar = st.form_submit_button(
-                    "Guardar revisión de agrupaciones", type="primary")
-            if guardar:
-                cambios = [{
-                    "clave": str(fila["ID"]),
-                    "decision": str(fila["Estado"]),
-                    "observaciones": (
-                        "" if pd.isna(fila["Observaciones"])
-                        else str(fila["Observaciones"])
-                    ),
-                } for _, fila in edit_grupos.iterrows()]
-                cuenta_verificada = bool(
-                    meta_b.get("cuenta") and meta_l.get("cuenta")
-                    and cuenta_normalizada(meta_b.get("cuenta")) ==
-                        cuenta_normalizada(meta_l.get("cuenta"))
-                )
-                puede_confirmar = bool(
-                    compatible and not errores and not saldos_errores
-                    and meta_l.get("saldo_coherente", True)
-                    and not meta_l.get("asientos_fuera_periodo_intercalados")
-                    and cuenta_verificada
-                )
-                try:
-                    nuevas, eventos = guardar_revisiones(
-                        grupos, pares, st.session_state.revisiones_grupos,
-                        cambios, revisor=revisor,
-                        documento_id=st.session_state.documentos_id,
-                        evidencia_verificada=verifique,
-                        puede_confirmar=puede_confirmar)
-                    st.session_state.revisiones_grupos = nuevas
-                    st.session_state.historial_grupos.extend(eventos)
-                    st.session_state.revision_grupos_version += 1
-                    if eventos:
-                        st.success(f"{len(eventos)} revisión(es) registradas. "
-                                   "Se incorporan al borrador, no a la contabilidad.")
-                    else:
-                        st.info("No se realizaron cambios.")
-                    st.rerun()
-                except RevisionAgrupacionError as error_grupo:
-                    st.error(str(error_grupo))
+            st.caption("Las propuestas son de solo lectura. Para cambiar el "
+                       "estado, abrí el detalle, elegí la decisión y guardala. "
+                       "Confirmar exige comprobar los respaldos documentales.")
+            # Datos de la propuesta de solo lectura. La revisión se registra
+            # con un formulario por grupo, sin edición de celdas.
+            st.dataframe(pd.DataFrame(datos_grupos), hide_index=True,
+                         use_container_width=True)
+            mensaje_revision = st.session_state.pop("aviso_grupos_guardado", None)
+            if mensaje_revision:
+                st.success(mensaje_revision)
             for g in grupos:
+                clave = clave_grupo(g)
+                reg_actual = st.session_state.revisiones_grupos.get(clave, {})
+                decision_actual = reg_actual.get("decision", "Pendiente")
                 with st.expander(
-                    f'Detalle: {g["libro_id"]} · '
-                    f'{g["cantidad_movimientos_banco"]} movimientos · '
-                    f'{g["importe_banco"]} ARS'):
+                    f'{g["libro_id"]} · {g["cantidad_movimientos_banco"]} '
+                    f'movimientos · {g["importe_banco"]} ARS · '
+                    f'Estado: {decision_actual}',
+                    expanded=len(grupos) == 1):
+                    st.markdown("**1. Revisá los movimientos propuestos**")
                     banco_ids = set(g["ids_movimientos_banco"])
                     detalle = [{
                         "ID banco": p["banco"].id,
@@ -353,9 +301,74 @@ with tab_concilia:
                     } for p in pares if p["banco"] is not None
                     and p["banco"].id in banco_ids]
                     st.dataframe(pd.DataFrame(detalle), hide_index=True,
-                                 use_container_width=True)
-                    st.caption("Revisar todos los movimientos. La suma exacta "
-                               "no demuestra identidad contable del grupo.")
+                                 use_container_width=True, height=300)
+                    st.caption("La suma exacta no demuestra que sean el mismo "
+                               "pago: contrastá los comprobantes.")
+                    if g["conflicto"]:
+                        st.error("Propuesta superpuesta: no se puede validar "
+                                 "hasta resolver el conflicto.")
+                    st.markdown("**2. Registrá tu decisión**")
+                    with st.form(
+                        f"form_rev_{clave}_{st.session_state.revision_grupos_version}"
+                    ):
+                        opcion = st.selectbox(
+                            "Decisión del grupo", list(ESTADOS),
+                            index=list(ESTADOS).index(decision_actual),
+                            help="Para validar debés elegir explícitamente "
+                                 "'Validada por operador'. Guardar no valida "
+                                 "un estado que siga Pendiente.")
+                        revisor = st.text_input(
+                            "Nombre del revisor (declarado, no autenticado)",
+                            value=reg_actual.get("revisor_declarado", ""),
+                            max_chars=100)
+                        observacion = st.text_area(
+                            "Observaciones y respaldo documental consultado",
+                            value=reg_actual.get("observaciones", ""),
+                            max_chars=500)
+                        evidencia = st.checkbox(
+                            "Confirmo que revisé la evidencia de TODOS los "
+                            "movimientos y el asiento del libro.",
+                            value=False)
+                        enviar = st.form_submit_button(
+                            "Guardar decisión del grupo", type="primary")
+                    if enviar:
+                        cuenta_verificada = bool(
+                            meta_b.get("cuenta") and meta_l.get("cuenta")
+                            and cuenta_normalizada(meta_b.get("cuenta")) ==
+                                cuenta_normalizada(meta_l.get("cuenta"))
+                        )
+                        puede_confirmar = bool(
+                            compatible and not errores and not saldos_errores
+                            and meta_l.get("saldo_coherente", True)
+                            and not meta_l.get("asientos_fuera_periodo_intercalados")
+                            and cuenta_verificada
+                        )
+                        try:
+                            nuevas, eventos = guardar_revisiones(
+                                grupos, pares, st.session_state.revisiones_grupos,
+                                [{"clave": clave, "decision": opcion,
+                                  "observaciones": observacion}],
+                                revisor=revisor,
+                                documento_id=st.session_state.documentos_id,
+                                evidencia_verificada=evidencia,
+                                puede_confirmar=puede_confirmar)
+                            st.session_state.revisiones_grupos = nuevas
+                            st.session_state.historial_grupos.extend(eventos)
+                            if eventos:
+                                st.session_state.aviso_grupos_guardado = (
+                                    f"Decisión registrada para {g['libro_id']}: "
+                                    f"{opcion}. Los indicadores de cobertura "
+                                    "se actualizaron. No equivale a aprobación.")
+                            else:
+                                st.session_state.aviso_grupos_guardado = (
+                                    f"No hubo cambios: {g['libro_id']} continúa "
+                                    f"en estado {decision_actual}. Elegí una "
+                                    "decisión distinta y volvé a guardar.")
+                            st.session_state.revision_grupos_version += 1
+                            st.session_state.pop("editor_revisiones", None)
+                            st.rerun()
+                        except RevisionAgrupacionError as error_grupo:
+                            st.error(f"No se guardó la decisión: {error_grupo}")
         ajuste = cobertura(pares, grupos, st.session_state.revisiones_grupos)
         if grupos:
             st.markdown("#### Cobertura tras validaciones humanas")
