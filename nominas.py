@@ -391,3 +391,30 @@ def exportar_pdf_cotejo(cotejo,expediente,paginas,revisado=False):
     doc.showPage()
     doc.save()
     return b.getvalue()
+
+
+
+def validar_total_autorizado(filas, monto_resolucion):
+    """Verifica suma de valores revisados contra la resolución declarada.
+
+    Nunca confundir este control aritmético con verificación de identidad
+    ni con ejecución bancaria de cada transferencia.
+    """
+    autorizado=leer_monto_manual(monto_resolucion)
+    if autorizado is None:
+        raise NominaError("Indicá el total autorizado en la resolución.")
+    suma=Decimal(0)
+    sin_importe=[]
+    for fila in filas:
+        valor=leer_monto_manual(fila.get("importe"))
+        if valor is None:
+            sin_importe.append(fila.get("id_fila",""))
+        else:
+            suma+=valor
+    return {
+        "total_autorizado": autorizado,
+        "total_nomina": suma,
+        "diferencia": suma-autorizado,
+        "filas_incompletas": sin_importe,
+        "coincide": not sin_importe and suma==autorizado,
+    }
