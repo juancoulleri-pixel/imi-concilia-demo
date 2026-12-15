@@ -22,6 +22,7 @@ from nominas import (NominaError, extraer_nomina, buscar_paginas_candidatas,
                      comparar_grupo, leer_monto_manual,
                      validar_total_autorizado,
                      preparar_hojas_cotejo, exportar_pdf_cotejo)
+from controles_parciales import evaluar_operacion, estado_cierre_mensual
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
                                   estados_conciliados,
@@ -339,6 +340,25 @@ with tab_docs:
     for e in errores:
         st.error(e)
     if mov_b and mov_l:
+        cierre_fuente = estado_cierre_mensual(
+            meta_l, cuentas_compatibles=compatible,
+            errores=errores, saldos_extracto_errores=saldos_errores)
+        if not cierre_fuente["habilitado"]:
+            st.error(
+                "CIERRE MENSUAL BLOQUEADO. "
+                + " ".join(cierre_fuente["razones"]))
+            if cierre_fuente["primera_fecha_riesgo"] and not (
+                    cierre_fuente["incidencias_sin_fecha"]
+                    or errores or saldos_errores or not compatible):
+                st.info(
+                    "Se admiten revisiones OPERATIVAS PARCIALES de lotes "
+                    "anteriores a la primera incidencia ("
+                    + cierre_fuente["primera_fecha_riesgo"]
+                    + "), tras cotejo documental. "
+                    "Esto NO habilita el cierre del mes ni corrige saldos.")
+        else:
+            st.success("Sin observaciones bloqueantes para el cierre "
+                       "documental (no implica aprobación institucional).")
         c1, c2, c3 = st.columns(3)
         c1.metric("Movimientos extracto", len(mov_b))
         c2.metric("Movimientos libro", len(mov_l))
@@ -390,8 +410,17 @@ with tab_concilia:
         if (estados["Pendiente banco"] == 0
                 and estados["Pendiente libro"] == 0
                 and not (estados["Revisar fecha"] + estados["Revisar importe"])):
-            st.success("Todos los movimientos y asientos están vinculados "
-                       "en esta conciliación experimental.")
+            cierre_estado = estado_cierre_mensual(
+                meta_l, cuentas_compatibles=compatible,
+                errores=errores, saldos_extracto_errores=saldos_errores)
+            if cierre_estado["habilitado"]:
+                st.success("Todos los movimientos y asientos están vinculados "
+                           "en esta conciliación experimental.")
+            else:
+                st.warning(
+                    "Los movimientos están vinculados, pero el CIERRE MENSUAL "
+                    "SIGUE BLOQUEADO por incidencias del libro o del extracto. "
+                    "Las validaciones registradas son operativas parciales.")
         with st.expander("Ver diagnóstico original antes de revisar los grupos"):
             st.caption("Estos valores históricos se conservan para auditoría. "
                        "No representan las operaciones que siguen pendientes.")
@@ -519,6 +548,27 @@ with tab_concilia:
                     if g["conflicto"]:
                         st.error("Propuesta superpuesta: no se puede validar "
                                  "hasta resolver el conflicto.")
+                    cuenta_verificada = bool(
+                        meta_b.get("cuenta") and meta_l.get("cuenta")
+                        and cuenta_normalizada(meta_b.get("cuenta")) ==
+                            cuenta_normalizada(meta_l.get("cuenta")))
+                    control_lote = evaluar_operacion(
+                        meta_l, g["fecha_banco"], g["fecha_libro"],
+                        cuentas_compatibles=bool(compatible and cuenta_verificada),
+                        errores=errores, saldos_extracto_errores=saldos_errores)
+                    if not control_lote["permitido"]:
+                        st.error(
+                            "Validación del lote bloqueada: "
+                            + control_lote["motivo"])
+                    elif control_lote["parcial"]:
+                        st.warning(
+                            "VALIDACIÓN OPERATIVA PARCIAL POSIBLE. "
+                            + control_lote["motivo"]
+                            + " El cierre mensual seguirá bloqueado.")
+                    else:
+                        st.info("El lote puede pasar a revisión operativa "
+                                "con evidencia documental. "
+                                "No constituye aprobación contable.")
                     st.markdown("**2. Registrá tu decisión**")
                     with st.form(
                         f"form_rev_{clave}_{st.session_state.revision_grupos_version}"
@@ -560,17 +610,10 @@ with tab_concilia:
                         enviar = st.form_submit_button(
                             "Guardar decisión del grupo", type="primary")
                     if enviar:
-                        cuenta_verificada = bool(
-                            meta_b.get("cuenta") and meta_l.get("cuenta")
-                            and cuenta_normalizada(meta_b.get("cuenta")) ==
-                                cuenta_normalizada(meta_l.get("cuenta"))
-                        )
-                        puede_confirmar = bool(
-                            compatible and not errores and not saldos_errores
-                            and meta_l.get("saldo_coherente", True)
-                            and not meta_l.get("asientos_fuera_periodo_intercalados")
-                            and cuenta_verificada
-                        )
+                        # La validez del grupo (suma, cuenta y conflictos)
+                        # se vuelve a comprobar al guardar. Las incidencias
+                        # futuras no impiden revisar operaciones anteriores.
+                        puede_confirmar = control_lote["permitido"]
                         try:
                             nuevas, eventos = guardar_revisiones(
                                 grupos, pares, st.session_state.revisiones_grupos,
@@ -581,14 +624,20 @@ with tab_concilia:
                                 revisor=revisor,
                                 documento_id=st.session_state.documentos_id,
                                 evidencia_verificada=evidencia,
-                                puede_confirmar=puede_confirmar)
+                                puede_confirmar=puede_confirmar,
+                                validacion_parcial=control_lote["parcial"],
+                                salvedades_control=control_lote["motivo"])
                             st.session_state.revisiones_grupos = nuevas
                             st.session_state.historial_grupos.extend(eventos)
                             if eventos:
                                 st.session_state.aviso_grupos_guardado = (
                                     f"Decisión registrada para {g['libro_id']}: "
                                     f"{opcion}. Los indicadores de cobertura "
-                                    "se actualizaron. No equivale a aprobación.")
+                                    "se actualizaron. "
+                                    + ("Revisión PARCIAL: cierre mensual "
+                                       "bloqueado. " if control_lote["parcial"]
+                                       else "")
+                                    + "No equivale a aprobación.")
                             else:
                                 st.session_state.aviso_grupos_guardado = (
                                     f"No hubo cambios: {g['libro_id']} continúa "
