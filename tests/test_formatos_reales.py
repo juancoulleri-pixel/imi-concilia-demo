@@ -136,3 +136,22 @@ def test_anomalias_de_otros_meses_no_invalidan_el_actual():
     assert meta_mayo["errores_saldo"] == []
     assert meta_mayo["errores_saldo_otros_periodos"]
     assert any("fuera del período" in aviso for aviso in meta_mayo["advertencias"])
+
+
+
+def test_diagnostico_saldos_y_retenciones_sin_modificar_fuente():
+    _,meta=leer_libro_auto(_excel(error_saldo=True),periodo=(2026,5))
+    assert len(meta["diagnostico_saldos"])>=1
+    fila=meta["diagnostico_saldos"][0]
+    assert isinstance(fila["fila"],int)
+    assert Decimal(fila["saldo_esperado"])-Decimal(fila["saldo_informado"]) != 0
+    assert fila["fecha"].startswith("2026-05")
+    assert len(meta["retenciones_detalle"])==1
+    assert meta["retenciones_detalle"][0]["importe"]=="100"
+
+
+def test_fila_de_otro_periodo_es_explicitada_sin_corregir_fecha():
+    _,meta=leer_libro_auto(_excel(fecha_fuera=True),periodo=(2026,5))
+    assert len(meta["asientos_intercalados_detalle"])==1
+    assert meta["asientos_intercalados_detalle"][0]["fecha"]=="2026-06-01"
+    assert meta["retenciones_cantidad"]==0
