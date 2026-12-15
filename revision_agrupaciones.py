@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
+import re
 
 
 ESTADOS = ("Pendiente", "Validada por operador", "Rechazada")
@@ -140,11 +141,23 @@ def guardar_revisiones(grupos, pares, guardadas, cambios, *,
         if decision not in ESTADOS:
             raise RevisionAgrupacionError("Estado de revisión inválido.")
         nota = str(cambio.get("observaciones") or "").strip()
-        if len(nota) > 500:
-            raise RevisionAgrupacionError("Las observaciones superan 500 caracteres.")
+        concepto = str(cambio.get(
+            "tipo_operacion", nuevas.get(clave, {}).get("tipo_operacion", ""))).strip()
+        periodo_beneficio = str(cambio.get(
+            "periodo_beneficio",
+            nuevas.get(clave, {}).get("periodo_beneficio", ""))).strip()
+        if len(nota) > 500 or len(concepto) > 100:
+            raise RevisionAgrupacionError("Las observaciones o el concepto son extensos.")
+        if periodo_beneficio and not re.fullmatch(
+                r"(0[1-9]|1[0-2])/\d{4}", periodo_beneficio):
+            raise RevisionAgrupacionError(
+                "El período del beneficio debe indicarse como MM/AAAA.")
         previo = nuevas.get(clave, {}).get("decision", "Pendiente")
-        if (previo == decision and
-                nuevas.get(clave, {}).get("observaciones", "") == nota):
+        if (previo == decision
+                and nuevas.get(clave, {}).get("observaciones", "") == nota
+                and nuevas.get(clave, {}).get("tipo_operacion", "") == concepto
+                and nuevas.get(clave, {}).get("periodo_beneficio", "") ==
+                periodo_beneficio):
             continue
         if decision != "Pendiente" and not nota:
             raise RevisionAgrupacionError("Explicá la decisión en Observaciones.")
@@ -176,6 +189,8 @@ def guardar_revisiones(grupos, pares, guardadas, cambios, *,
             "revisor_declarado": str(revisor).strip()[:100],
             "fecha_utc": fecha_iso,
             "documentos_sha256": str(documento_id),
+            "tipo_operacion": concepto,
+            "periodo_beneficio": periodo_beneficio,
         }
         eventos.append({
             "fecha_utc": fecha_iso, "documentos_sha256": str(documento_id),
@@ -184,6 +199,8 @@ def guardar_revisiones(grupos, pares, guardadas, cambios, *,
             "decision_anterior": previo, "decision_nueva": decision,
             "observaciones": nota,
             "revisor_declarado": str(revisor).strip()[:100],
+            "tipo_operacion": concepto,
+            "periodo_beneficio": periodo_beneficio,
             "identidad_autenticada": "No",
         })
     return nuevas, eventos
