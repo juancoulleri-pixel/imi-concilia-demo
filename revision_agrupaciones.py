@@ -222,3 +222,54 @@ def pendientes_detallados(pares, grupos, revisiones):
     assert len(banco) == estado["pendientes_banco_ajustados"]
     assert len(libro) == estado["pendientes_libro_ajustados"]
     return {"banco": banco, "libro": libro}
+
+
+ESTADO_GRUPO_CONCILIADO = "Conciliado por agrupación"
+
+
+def estados_conciliados(pares, grupos, revisiones):
+    """Vista final reconciliada, sin mutar el resultado automático.
+
+    Cada movimiento bancario o asiento del libro incluido en un grupo
+    efectivamente validado deja de ser pendiente. El vínculo por grupo
+    se anota con su ID y asiento relacionado. No constituye aprobación.
+    """
+    estado = cobertura(pares, grupos, revisiones)
+    bancos = {}
+    libros = {}
+    for grupo in estado["grupos_validados_detalle"]:
+        clave = clave_grupo(grupo)
+        for banco_id in grupo["ids_movimientos_banco"]:
+            if banco_id in bancos:
+                raise RevisionAgrupacionError("Movimiento incluido en más de un grupo validado.")
+            bancos[banco_id] = (clave, grupo["libro_id"])
+        if grupo["libro_id"] in libros:
+            raise RevisionAgrupacionError("Asiento incluido en más de un grupo validado.")
+        libros[grupo["libro_id"]] = clave
+    salida = []
+    for par in pares:
+        banco = par.get("banco")
+        libro = par.get("libro")
+        x = dict(par)
+        x["estado_automatico"] = par["estado"]
+        x["grupo_conciliacion"] = ""
+        x["asiento_vinculado"] = ""
+        grupo = None
+        if par["estado"] == "Pendiente banco" and banco is not None:
+            dato = bancos.get(banco.id)
+            if dato:
+                grupo, asiento = dato
+                x["asiento_vinculado"] = asiento
+        elif par["estado"] == "Pendiente libro" and libro is not None:
+            grupo = libros.get(libro.id)
+            if grupo:
+                x["asiento_vinculado"] = libro.id
+        if grupo:
+            x["estado"] = ESTADO_GRUPO_CONCILIADO
+            x["grupo_conciliacion"] = grupo
+            x["revision"] = False  # Ya revisado; no debe reaparecer como pendiente.
+            x["observacion"] = (
+                "Vinculado a un grupo revisado por operador; "
+                "no equivale a aprobación contable.")
+        salida.append(x)
+    return salida
