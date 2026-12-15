@@ -156,7 +156,59 @@ def registrar_cuenta(cuenta,codigo,*,path=None):
     return enmascarar_cuenta(numero)
 
 
-def identificar_banco(texto,*,cuenta_titular=None,registro=None):
+def detectar_marca_visual_pdf(pdf_bytes):
+    """OCR EXCLUSIVAMENTE del margen superior izquierdo de la primera página.
+
+    En algunos extractos el logotipo/denominación del banco es vectorial,
+    por lo que no aparece en extract_text(). No intenta leer transacciones
+    ni datos de terceros; no usa APIs externas. Reconoce un banco SOLO
+    si el texto OCR contiene una denominación o alias suficientemente
+    específico del catálogo. Un logo aislado e ilegible no basta.
+    """
+    if not pdf_bytes or len(pdf_bytes) > 12 * 1024 * 1024:
+        return {"estado": "no_identificado", "codigo": None,
+                "detalle": "PDF vacío o excesivo para OCR visual."}
+    try:
+        import pypdfium2 as pdfium
+        import pytesseract
+        doc = pdfium.PdfDocument(pdf_bytes)
+        try:
+            if not 1 <= len(doc) <= 30:
+                return {"estado": "no_identificado", "codigo": None,
+                        "detalle": "Cantidad de páginas fuera del límite."}
+            pagina = doc[0]
+            ancho, alto = pagina.get_size()
+            # Sólo formato típico de un extracto. Evitar PDFs gigantes,
+            # con geometría inusual o con un área de rasterización excesiva.
+            if (not 180 <= ancho <= 1500 or not 180 <= alto <= 1500
+                    or ancho * alto * (2.5 ** 2) > 9_000_000):
+                return {"estado": "no_identificado", "codigo": None,
+                        "detalle": "Dimensiones de página no aptas para OCR."}
+            imagen = pagina.render(scale=2.5).to_pil().convert("RGB")
+            region = imagen.crop((
+                0, 0, max(1, int(imagen.width * .43)),
+                max(1, int(imagen.height * .16))))
+            texto = pytesseract.image_to_string(
+                region, lang="spa", config="--psm 11", timeout=6)
+        finally:
+            doc.close()
+    except Exception:
+        # No bloquear la conciliación por fallo del motor OCR: otros
+        # métodos (CBU, cuenta y denominación textual) siguen disponibles.
+        return {"estado": "no_identificado", "codigo": None,
+                "detalle": "No se pudo leer el logotipo mediante OCR local."}
+    encontrado = detectar_banco(texto[:800])
+    if encontrado["estado"] == "identificado":
+        return {"estado": "identificado",
+                "codigo": encontrado["codigo"],
+                "nombre": encontrado["nombre"],
+                "detalle": "Denominación bancaria leída del logotipo por OCR local."}
+    return {"estado": encontrado["estado"], "codigo": None,
+            "detalle": "No se encontró una marca bancaria inequívoca en el margen superior."}
+
+
+def identificar_banco(texto,*,cuenta_titular=None,registro=None,
+                     marca_visual=None):
     """Devuelve resultado explicable: identificado, conflicto, probable o desconocido.
 
     Prioridad: CBU válido del titular, registro privado de cuenta completa,
@@ -184,11 +236,16 @@ def identificar_banco(texto,*,cuenta_titular=None,registro=None):
         fuentes.append(("Cuenta titular en registro institucional privado",codigo_reg))
     if codigo_nombre:
         fuentes.append(("Denominación de cabecera",codigo_nombre))
+    # OCR del margen de marca: aporta evidencia verificable cuando
+    # el logotipo es vectorial y la extracción textual lo omite.
+    if marca_visual and marca_visual.get("estado") == "identificado":
+        fuentes.append(("Logotipo/denominación mediante OCR local",
+                        marca_visual["codigo"]))
     codigos={x[1] for x in fuentes}
     if len(codigos)>1:
         return {"estado":"conflicto","codigo":None,"nombre":None,
                 "confianza":"No confirmada",
-                "detalle":"Contradicción entre CBU, registro y/o nombre de cabecera.",
+                "detalle":"Contradicción entre CBU, registro, texto de cabecera y/o marca visual.",
                 "metodo":"Evidencias contradictorias"}
     if invalidos and not (codigos_cbu or codigo_reg):
         # Los dígitos inválidos se muestran explícitamente en vez de
@@ -200,7 +257,10 @@ def identificar_banco(texto,*,cuenta_titular=None,registro=None):
     if fuentes:
         fuente,codigo=fuentes[0]
         return {"estado":"identificado","codigo":codigo,"nombre":BANCOS[codigo],
-                "confianza":"Alta" if fuente!="Denominación de cabecera" else "Media",
+                "confianza":("Alta" if fuente in (
+                    "CBU del titular validada",
+                    "Cuenta titular en registro institucional privado")
+                else "Media"),
                 "detalle":f"Identificación por {fuente.lower()}. Confirmar la cuenta.",
                 "metodo":fuente}
     if por_nombre["estado"]=="ambiguo":
