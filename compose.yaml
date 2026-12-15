@@ -17,5 +17,11 @@ services:
       # Off por defecto; solo activar en una instalación privada y autorizada.
       # No sustituye autenticación, aislamiento de red ni controles de acceso.
       IMI_ENTORNO_PRIVADO: "${IMI_ENTORNO_PRIVADO:-false}"
+    volumes:
+      # Configuración privada persistente: no versionar cuentas ni CBU.
+      - imi_concilia_cuentas:/app/private
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  imi_concilia_cuentas:
