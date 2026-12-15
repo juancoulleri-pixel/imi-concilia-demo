@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 from identificacion_bancos import (
     verificar_cbu, buscar_cbu_titular, identificar_banco,
-    registrar_cuenta, leer_registro, IdentificacionError)
+    registrar_cuenta, leer_registro, detectar_marca_visual_pdf,
+    IdentificacionError)
 
 
 def cbu_prueba(banco="094"):
@@ -101,3 +102,71 @@ def test_registro_corrupto_o_enlace_no_se_usa(tmp_path):
     p.symlink_to(tmp_path/"target")
     with pytest.raises(IdentificacionError):
         registrar_cuenta("099000428970016","094",path=p)
+
+
+
+def pdf_con_logotipo_como_imagen(texto_logo=None, texto_cuerpo=None):
+    """PDF artificial: el logo raster NO aparece en extracción textual."""
+    from io import BytesIO
+    from PIL import Image, ImageDraw, ImageFont
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.utils import ImageReader
+    from reportlab.lib.pagesizes import landscape, A4
+    buf = BytesIO()
+    w,h = landscape(A4)
+    doc = canvas.Canvas(buf,pagesize=(w,h))
+    if texto_logo:
+        imagen = Image.new("RGB",(660,160),"white")
+        lapiz = ImageDraw.Draw(imagen)
+        f1 = ImageFont.load_default(size=56)
+        f2 = ImageFont.load_default(size=25)
+        lapiz.text((28,10),"BanCo",font=f1,fill="black")
+        lapiz.text((28,90),texto_logo,font=f2,fill="black")
+        doc.drawImage(ImageReader(imagen),10,h-90,width=330,height=80)
+    doc.setFont("Helvetica",11)
+    doc.drawString(55,h-200,texto_cuerpo or "Últimos movimientos")
+    doc.showPage()
+    doc.save()
+    return buf.getvalue()
+
+
+def test_pdf_logotipo_vectorial_o_raster_se_identifica_con_ocr_local():
+    data = pdf_con_logotipo_como_imagen("El Banco de Corrientes")
+    import pdfplumber
+    from io import BytesIO
+    with pdfplumber.open(BytesIO(data)) as doc:
+        cabecera = doc.pages[0].extract_text() or ""
+    assert "Banco de Corrientes" not in cabecera
+    marca = detectar_marca_visual_pdf(data)
+    assert marca["estado"] == "identificado"
+    assert marca["codigo"] == "094"
+    result = identificar_banco(cabecera, marca_visual=marca)
+    assert result["codigo"] == "094"
+    assert result["metodo"] == "Logotipo/denominación mediante OCR local"
+    assert result["confianza"] == "Media"
+
+
+def test_marca_visual_no_se_infiere_de_texto_del_cuerpo():
+    data = pdf_con_logotipo_como_imagen(
+        texto_logo=None,
+        texto_cuerpo="Transferencia a Banco de Corrientes")
+    marca = detectar_marca_visual_pdf(data)
+    assert marca.get("codigo") is None
+
+
+def test_marca_visual_vs_registro_contradictorio_bloquea():
+    marca = detectar_marca_visual_pdf(
+        pdf_con_logotipo_como_imagen("El Banco de Corrientes"))
+    result = identificar_banco(
+        "Últimos movimientos",
+        cuenta_titular="099000428970016",
+        registro={"99000428970016":"011"},
+        marca_visual=marca)
+    assert result["estado"] == "conflicto"
+    assert result["codigo"] is None
+
+
+def test_pdf_invalido_falla_sin_interrumpir_conciliacion():
+    marca = detectar_marca_visual_pdf(b"esto no es un PDF")
+    assert marca["estado"] == "no_identificado"
+    assert marca["codigo"] is None
