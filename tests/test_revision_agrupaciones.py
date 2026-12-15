@@ -176,3 +176,83 @@ def test_identificar_pendientes_tras_confirmar_y_revocar_grupo():
     nuevamente = pendientes_detallados(pares, grupos, revertido)
     assert len(nuevamente["banco"]) == 2
     assert len(nuevamente["libro"]) == 1
+
+
+
+def test_becas_ficticias_con_compensacion_se_sugieren_sin_aprobar():
+    """Tres movimientos del día y un asiento neto, datos artificiales."""
+    banco = [
+        Movimiento("B010", date(2026, 7, 22), Decimal("-900"),
+                   "Beca de prueba A", None, "REFERENCIA-A"),
+        Movimiento("B011", date(2026, 7, 22), Decimal("-200"),
+                   "Beca de prueba B", None, "REFERENCIA-B"),
+        Movimiento("B012", date(2026, 7, 22), Decimal("100"),
+                   "Crédito sin clasificar", None, "REFERENCIA-C"),
+    ]
+    libro = [
+        Movimiento("L010", date(2026, 7, 21), Decimal("-1000"),
+                   "Becas netas ficticias", None, "EXP-TEST-BECAS")
+    ]
+    pares = conciliar(banco, libro)
+    grupos = sugerir_agrupaciones(pares)
+    assert len(grupos) == 1
+    grupo = grupos[0]
+    assert grupo["tipo"] == "Neto con créditos compensatorios"
+    assert grupo["cantidad_debitos"] == 2
+    assert grupo["cantidad_creditos"] == 1
+    assert Decimal(grupo["total_debitos"]) == -1100
+    assert Decimal(grupo["total_creditos"]) == 100
+    assert Decimal(grupo["importe_banco"]) == -1000
+    assert grupo["conflicto"] is False
+    assert grupo["advertencia"]
+    # La detección no aprueba nada ni reduce pendientes.
+    assert cobertura(pares, grupos, {})["pendientes_banco_ajustados"] == 3
+    assert cobertura(pares, grupos, {})["pendientes_libro_ajustados"] == 1
+    with pytest.raises(RevisionAgrupacionError, match="evidencia"):
+        guardar_revisiones(
+            grupos, pares, {}, cambio(grupos), revisor="Operador prueba",
+            documento_id=DOC_ID, evidencia_verificada=False)
+    estado, eventos = guardar_revisiones(
+        grupos, pares, {}, cambio(grupos), revisor="Operador prueba",
+        documento_id=DOC_ID, evidencia_verificada=True)
+    assert len(eventos) == 1
+    cover = cobertura(pares, grupos, estado)
+    assert cover["pendientes_banco_ajustados"] == 0
+    assert cover["pendientes_libro_ajustados"] == 0
+    assert len(pendientes_detallados(pares, grupos, estado)["banco"]) == 0
+    assert all(p["estado"] != "Conciliado exacto" for p in pares)
+
+
+def test_compensacion_no_valida_si_cambia_credito():
+    banco = [
+        Movimiento("B020", date(2026, 7, 22), Decimal("-1300"),
+                   "Pago ficticio", None, "AAA"),
+        Movimiento("B021", date(2026, 7, 22), Decimal("300"),
+                   "Crédito ficticio", None, "BBB"),
+    ]
+    libro = [
+        Movimiento("L020", date(2026, 7, 21), Decimal("-1000"),
+                   "Becas ficticias", None, "CCC"),
+    ]
+    pares = conciliar(banco, libro)
+    grupos = sugerir_agrupaciones(pares)
+    assert len(grupos) == 1
+    grupos[0]["total_creditos"] = "301.00"
+    with pytest.raises(RevisionAgrupacionError, match="subtotales"):
+        guardar_revisiones(
+            grupos, pares, {}, cambio(grupos), revisor="Prueba",
+            documento_id=DOC_ID, evidencia_verificada=True)
+
+
+def test_becas_mixtas_no_sugieren_netos_sin_coincidencia():
+    banco = [
+        Movimiento("B030", date(2026, 7, 22), Decimal("-1300"),
+                   "Pago ficticio", None, "AAA"),
+        Movimiento("B031", date(2026, 7, 22), Decimal("299"),
+                   "Crédito ficticio", None, "BBB"),
+    ]
+    libro = [
+        Movimiento("L030", date(2026, 7, 21), Decimal("-1000"),
+                   "Becas ficticias", None, "CCC"),
+    ]
+    assert sugerir_agrupaciones(conciliar(banco, libro)) == []
