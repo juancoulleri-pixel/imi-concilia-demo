@@ -287,3 +287,103 @@ def comparar_grupo(grupo,pares,filas):
         "importes_nomina_sin_banco":[(str(k),v) for k,v in sorted(faltantes.items())],
         "importes_banco_sin_nomina":[(str(k),v) for k,v in sorted(extras.items())],
         "ajuste_credito_requiere_revision":bool(creditos)}
+
+
+
+def preparar_hojas_cotejo(cotejo,filas,expediente,paginas,revisado=False):
+    """Hojas de un cotejo exploratorio sin almacenar nombres de beneficiarios."""
+    resumen=[
+        ["IMI CONCILIA - COTEJO DOCUMENTAL / BORRADOR",""],
+        ["Estado institucional","Sin aprobación / verificación de destino individual"],
+        ["Expediente (archivo)",str(expediente)],
+        ["Páginas de nómina",str(paginas)],
+        ["Importes cotejados por operador","Sí" if revisado else "No - OCR preliminar"],
+        ["Asiento del libro",cotejo["libro_id"]],
+        ["Resultado del cotejo",cotejo["estado"]],
+        ["Filas de nómina",cotejo["cantidad_nomina"]],
+        ["Importes OCR pendientes de corregir",cotejo["filas_ocr_pendientes"]],
+        ["Coincidencias de importe con débitos",cotejo["coincidencias_por_importe"]],
+        ["Importes de nómina faltantes en débitos",cotejo["faltan_en_banco"]],
+        ["Débitos sin valor correspondiente en nómina",cotejo["extras_en_banco"]],
+        ["Suma valores de nómina (ARS)",float(cotejo["total_nomina"])],
+        ["Débitos bancarios (ARS)",float(cotejo["total_debitos_banco"])],
+        ["Créditos bancarios (ARS)",float(cotejo["total_creditos_banco"])],
+        ["Neto bancario (ARS)",float(cotejo["neto_bancario"])],
+        ["Advertencia","La igualdad de montos NO prueba identidad del beneficiario"],
+    ]
+    encabezado=["Fila OCR","Página","N° celda","Importe (ARS)","Procedencia"]
+    detalle=[]
+    for row in filas:
+        try:
+            v=leer_monto_manual(row.get("importe"))
+        except NominaError:
+            v=None
+        detalle.append([
+            str(row.get("id_fila","")),int(row.get("pagina",0)),
+            int(row.get("n_fila_pdf",0)),
+            float(v) if v is not None else None,
+            str(row.get("fuente","OCR provisional"))
+        ])
+    diferencias=[["Tipo","Importe (ARS)","Cantidad"]]
+    for val,cnt in cotejo["importes_nomina_sin_banco"]:
+        diferencias.append(["Nómina sin débito coincidente",float(val),cnt])
+    for val,cnt in cotejo["importes_banco_sin_nomina"]:
+        diferencias.append(["Débito sin valor en nómina",float(val),cnt])
+    return {
+        "Cotejo_nomina":resumen,
+        "Importes_nomina":[encabezado]+detalle,
+        "Diferencias_nomina":diferencias,
+    }
+
+
+def exportar_pdf_cotejo(cotejo,expediente,paginas,revisado=False):
+    """PDF sin identidades personales; borrador de prueba, sin certificación."""
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.pagesizes import A4
+    from io import BytesIO
+    b=BytesIO()
+    doc=canvas.Canvas(b,pagesize=A4)
+    width,height=A4
+    doc.setTitle("IMI Concilia - Cotejo documental preliminar")
+    doc.setFont("Helvetica-Bold",17)
+    doc.drawString(45,height-60,"IMI Concilia")
+    doc.setFont("Helvetica-Bold",11)
+    doc.drawString(45,height-84,"COTEJO DOCUMENTAL - BORRADOR / NO APROBADO")
+    doc.setFont("Helvetica",9)
+    lineas=[
+        ("Expediente",str(expediente)[:70]),
+        ("Paginas de nomina",str(paginas)),
+        ("Asiento de libro",str(cotejo["libro_id"])),
+        ("Filas de nomina",str(cotejo["cantidad_nomina"])),
+        ("Importes OCR sin verificar",str(cotejo["filas_ocr_pendientes"])),
+        ("Coincidencias por importe",str(cotejo["coincidencias_por_importe"])),
+        ("Valores de nomina no encontrados en debitos",str(cotejo["faltan_en_banco"])),
+        ("Debitos no representados en nomina",str(cotejo["extras_en_banco"])),
+        ("Suma de nomina (ARS)",str(cotejo["total_nomina"])),
+        ("Total debitos (ARS)",str(cotejo["total_debitos_banco"])),
+        ("Total creditos (ARS)",str(cotejo["total_creditos_banco"])),
+        ("Neto bancario (ARS)",str(cotejo["neto_bancario"])),
+        ("Revision de importes por operador","Si" if revisado else "No"),
+        ("Resultado",str(cotejo["estado"])[:65]),
+    ]
+    y=height-115
+    for clave,valor in lineas:
+        doc.setFont("Helvetica-Bold",9)
+        doc.drawString(45,y,clave+":")
+        doc.setFont("Helvetica",9)
+        doc.drawString(285,y,str(valor)[:60].encode("latin-1","replace").decode("latin-1"))
+        y-=25
+    doc.setFont("Helvetica-Bold",9)
+    doc.drawString(45,y-16,"LIMITACIONES")
+    doc.setFont("Helvetica",8)
+    for texto in [
+        "No acredita identidad de cada beneficiario ni ejecucion de cada pago.",
+        "Los creditos compensatorios requieren verificacion independiente.",
+        "No genera pagos, asientos ni aprobaciones institucionales.",
+        "La lectura OCR puede contener errores: contrastar con el PDF original."
+    ]:
+        doc.drawString(45,y-34,texto)
+        y-=18
+    doc.showPage()
+    doc.save()
+    return b.getvalue()
