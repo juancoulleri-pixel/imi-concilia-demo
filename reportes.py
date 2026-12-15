@@ -2,11 +2,23 @@
 from collections import Counter
 from io import BytesIO
 from xml.sax.saxutils import escape
-from revision_agrupaciones import clave_grupo, cobertura
+from revision_agrupaciones import (clave_grupo, cobertura, estados_conciliados,
+                                   ESTADO_GRUPO_CONCILIADO)
 
 def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                    revisiones_agrupadas=None, historial_agrupaciones=None):
-    cont = Counter(p["estado"] for p in pares)
+    # La tabla operativa muestra el ESTADO POSTERIOR a las validaciones.
+    # El resultado automático se conserva solo para trazabilidad.
+    if agrupaciones is not None:
+        efectivos = estados_conciliados(
+            pares, agrupaciones, revisiones_agrupadas or {})
+        cob = cobertura(pares, agrupaciones, revisiones_agrupadas or {})
+    else:
+        efectivos = [dict(p, estado_automatico=p["estado"],
+                          grupo_conciliacion="", asiento_vinculado="")
+                     for p in pares]
+        cob = None
+    cont = Counter(p["estado"] for p in efectivos)
     resumen = [
         ["IMI CONCILIA - BORRADOR / NO APROBADO", ""],
         ["Institución", "Gobierno de Corrientes · IMI · lab.IA"],
@@ -15,28 +27,55 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
         ["Cuenta", metadatos.get("cuenta_oculta", "")],
         ["Extracto", metadatos.get("extracto", "")],
         ["Libro banco", metadatos.get("libro", "")],
-        ["Estado", "Requiere revisión operativa y aprobación institucional"],
+        ["Estado", "Conciliación revisada por operador; aprobación institucional pendiente"],
     ]
-    resumen.extend([[k, v] for k, v in sorted(cont.items())])
-    headers = ["ID", "Estado", "Fecha banco", "Importe banco", "Concepto banco",
-               "Fecha libro", "Importe libro", "Concepto libro", "Diferencia",
-               "Motivo", "Revisión", "Observaciones"]
+    if cob is None:
+        resumen.extend([[k, v] for k, v in sorted(cont.items())])
+    else:
+        resumen.extend([
+            ["Conciliaciones individuales exactas", cont["Conciliado exacto"]],
+            ["Movimientos banco conciliados por agrupación",
+             cob["movimientos_banco_vinculados"]],
+            ["Asientos del libro conciliados por agrupación",
+             cob["asientos_libro_vinculados"]],
+            ["Solo en extracto (pendientes)", cont["Pendiente banco"]],
+            ["Solo en libro (pendientes)", cont["Pendiente libro"]],
+            ["Diferencias por revisar",
+             cont["Revisar fecha"] + cont["Revisar importe"]],
+        ])
+    headers = ["ID", "Estado actual", "Fecha banco", "Importe banco",
+               "Concepto banco", "Fecha libro", "Importe libro",
+               "Concepto libro", "Diferencia", "Motivo", "Revisión",
+               "Observaciones", "Estado motor original", "ID agrupación",
+               "Asiento vinculado"]
     filas = []
-    for p in pares:
+    for p in efectivos:
         b, l = p["banco"], p["libro"]
         r = revisiones.get(p["id"], {})
+        es_grupo = p["estado"] == ESTADO_GRUPO_CONCILIADO
         filas.append([
-            p["id"], p["estado"], b.fecha.strftime("%d/%m/%Y") if b else "",
+            p["id"], p["estado"],
+            b.fecha.strftime("%d/%m/%Y") if b else "",
             float(b.importe) if b else None, b.concepto if b else "",
             l.fecha.strftime("%d/%m/%Y") if l else "",
             float(l.importe) if l else None, l.concepto if l else "",
             float(p["diferencia"]) if p["diferencia"] is not None else None,
-            p["observacion"], r.get("decision", "Pendiente") if p["revision"] else "No requiere",
+            p["observacion"],
+            "Validada por operador" if es_grupo else (
+                r.get("decision", "Pendiente") if p["revision"] else "No requiere"),
             r.get("comentario", ""),
+            p["estado_automatico"],
+            p["grupo_conciliacion"],
+            p["asiento_vinculado"],
         ])
-    hojas = {"Resumen": resumen, "Movimientos": [headers]+filas,
-             "Por_revisar": [headers]+[fila for fila in filas
-                                      if fila[1] != "Conciliado exacto"]}
+    hojas = {
+        "Resumen": resumen,
+        "Movimientos": [headers] + filas,
+        "Por_revisar": [headers] + [
+            fila for fila in filas
+            if fila[1] not in ("Conciliado exacto", ESTADO_GRUPO_CONCILIADO)
+        ],
+    }
     if agrupaciones is not None:
         agrupaciones = list(agrupaciones)
         revisiones_agrupadas = revisiones_agrupadas or {}
@@ -183,8 +222,28 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
     ]:
         story.append(Paragraph(f"<b>{escape(key)}:</b> {escape(str(value))}", styles["IMIBody"]))
     story.append(Spacer(1, 12))
-    counts = Counter(p["estado"] for p in pares)
-    data = [["Estado de conciliación", "Cantidad"]] + [[k, str(v)] for k,v in counts.items()]
+    if agrupaciones is not None:
+        efectivos = estados_conciliados(
+            pares, agrupaciones, revisiones_agrupadas or {})
+        counts = Counter(p["estado"] for p in efectivos)
+        c = cobertura(pares, agrupaciones, revisiones_agrupadas or {})
+        data = [
+            ["Estado actual de conciliación", "Cantidad"],
+            ["Coincidencias individuales", str(counts["Conciliado exacto"])],
+            ["Banco conciliado por agrupaciones",
+             str(c["movimientos_banco_vinculados"])],
+            ["Libro conciliado por agrupaciones",
+             str(c["asientos_libro_vinculados"])],
+            ["Solo en extracto", str(counts["Pendiente banco"])],
+            ["Solo en libro", str(counts["Pendiente libro"])],
+            ["Diferencias de fecha/importe", str(
+                counts["Revisar fecha"] + counts["Revisar importe"])],
+        ]
+    else:
+        efectivos = pares
+        counts = Counter(p["estado"] for p in pares)
+        data = [["Estado de conciliación", "Cantidad"]] + [
+            [k, str(v)] for k, v in counts.items()]
     t = Table(data, colWidths=[116*mm, 43*mm])
     t.setStyle(TableStyle([
         ("BACKGROUND", (0,0),(-1,0),colors.HexColor("#0B6265")),
@@ -232,7 +291,12 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
                 styles["IMISmall"]))
         story.append(Spacer(1, 12))
     story.append(Paragraph("<b>Movimientos para revisar</b>", styles["IMIBody"]))
-    for p in [x for x in pares if x["revision"]][:40]:
+    sin_resolver = [x for x in efectivos if x["revision"]]
+    if not sin_resolver:
+        story.append(Paragraph(
+            "Sin operaciones pendientes tras las revisiones registradas.",
+            styles["IMISmall"]))
+    for p in sin_resolver[:40]:
         r = revisiones.get(p["id"], {})
         msg = f'{p["id"]} · {p["estado"]}: {p["observacion"]} · {r.get("decision", "Pendiente")} · {r.get("comentario","")}'
         story.append(Spacer(1, 5))
