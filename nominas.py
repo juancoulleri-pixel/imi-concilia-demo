@@ -182,6 +182,8 @@ def _extraer_pagina_scan(pagina, numero):
             celdas.pop()
     if len(celdas)>120:
         raise NominaError("Tabla demasiado extensa; separá las páginas.")
+    for orden, celda in enumerate(celdas, 1):
+        celda["n_fila_pdf"] = orden  # índice OCR en página, no N° de beneficiario
     return celdas
 
 
