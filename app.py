@@ -209,6 +209,13 @@ with tab_concilia:
     elif errores:
         st.error("No se puede conciliar. Revisá los documentos y los avisos de Documentos.")
     elif pares:
+        grupos = sugerir_agrupaciones(pares)
+        cobertura_actual = cobertura(
+            pares, grupos, st.session_state.revisiones_grupos)
+        usados_b_actual = cobertura_actual["ids_banco_vinculados"]
+        usados_l_actual = cobertura_actual["ids_libro_vinculados"]
+        st.caption("Indicadores ORIGINALES del motor de reglas; los grupos "
+                   "validados por operador se muestran por separado más abajo.")
         estados = {x: sum(p["estado"] == x for p in pares) for x in
                    ("Conciliado exacto", "Revisar fecha", "Revisar importe",
                     "Pendiente banco", "Pendiente libro")}
@@ -226,6 +233,11 @@ with tab_concilia:
             b, l = p["banco"], p["libro"]
             todos.append({
                 "ID": p["id"], "Resultado": p["estado"],
+                "Revisión agrupada": (
+                    "Vinculado en grupo (experimental)"
+                    if ((b and b.id in usados_b_actual)
+                        or (l and l.id in usados_l_actual))
+                    else ""),
                 "Banco: fecha": b.fecha.strftime("%d/%m/%Y") if b else "",
                 "Banco: importe": float(b.importe) if b else None,
                 "Libro: fecha": l.fecha.strftime("%d/%m/%Y") if l else "",
@@ -238,7 +250,6 @@ with tab_concilia:
                    (filtro == "Sólo exactos" and x["Resultado"] == "Conciliado exacto") or
                    (filtro == "Sólo diferencias y pendientes" and x["Resultado"] != "Conciliado exacto")]
         st.dataframe(pd.DataFrame(mostrar), hide_index=True, use_container_width=True)
-        grupos = sugerir_agrupaciones(pares)
         if grupos:
             st.markdown("#### Revisión de conciliaciones agrupadas")
             st.warning("Las agrupaciones son propuestas. Confirmarlas aquí registra "
