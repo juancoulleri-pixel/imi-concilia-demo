@@ -78,6 +78,10 @@ En la pestaña **03 · Conciliación**, la sección
 5. Consultar los indicadores adicionales: grupos validados,
    movimientos bancarios vinculados y pendientes restantes.
    **Las coincidencias exactas originales NO se alteran.**
+   La sección **Qué movimientos siguen pendientes** muestra ID, fecha,
+   importe, descripción y referencia de cada movimiento aún sin vincular.
+   El botón **Descargar pendientes restantes (Excel)** genera localmente
+   dos hojas separadas: Solo_extracto y Solo_libro.
 6. Ir a **04 · Informe** y descargar PDF o Excel. El Excel incorpora hojas
    **Agrupaciones**, **Detalle_grupos** y **Historial_grupos**.
    Los campos de identificación del revisor son declarados, no
