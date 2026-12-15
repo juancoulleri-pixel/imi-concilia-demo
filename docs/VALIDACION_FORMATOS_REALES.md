@@ -219,10 +219,31 @@ La entidad se identifica de modo conservador, con fundamento visible:
    constancia y marca el control antes de pulsar
    «Registrar cuenta verificada en esta PC».
    La próxima carga identifica esa cuenta automáticamente.
-3. **Nombre textual de la entidad en cabecera**. Si contradice el CBU
-   o registro, se informa un conflicto y se bloquea la conciliación.
-4. **Firma de formato PDF**: sirve para reconocer cómo leer movimientos,
+3. **Nombre textual de la entidad en cabecera**.
+4. **OCR local del logotipo en la primera página**: hay PDFs cuyo encabezado
+   visual incluye un logotipo o nombre bancario dibujado como gráficos
+   vectoriales o imagen, que no aparece en el texto extraíble. La app
+   renderiza exclusivamente el margen superior izquierdo de la página
+   inicial, utiliza Tesseract en español y coteja el nombre detectado
+   con el catálogo de entidades. No lee transferencias ni datos del
+   cuerpo del extracto para detectar la entidad.
+5. **Firma de formato PDF**: sirve para reconocer cómo leer movimientos,
    pero NO acredita por sí sola el banco emisor.
+
+Si CBU, registro, texto y logo se contradicen, el sistema muestra
+**conflicto**, no elige arbitrariamente una entidad.
+
+**Validación específica del formato BanCo:** en la muestra institucional
+de julio, mayo y agosto el logotipo visible muestra «BanCo — El Banco de
+Corrientes», pero ese texto NO se obtiene con la extracción textual del
+PDF. El OCR de la zona del logo sí reconoce la denominación y permite
+asociarla al código 094 sin registrar previamente la cuenta en el
+volumen privado. El registro sigue siendo un mecanismo alternativo
+y de corroboración, no un prerrequisito.
+
+La detección visual solo identifica bancos con denominación OCR
+suficientemente reconocible; no hay reconocimiento universal de
+todos los logos ni entrenamiento de redes neuronales.
 
 En Docker experimental el registro se guarda como
 /app/private/cuentas_institucionales.json en un volumen privado local
