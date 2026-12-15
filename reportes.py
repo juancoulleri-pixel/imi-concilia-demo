@@ -2,8 +2,10 @@
 from collections import Counter
 from io import BytesIO
 from xml.sax.saxutils import escape
+from revision_agrupaciones import clave_grupo, cobertura
 
-def preparar_hojas(pares, revisiones, metadatos):
+def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
+                   revisiones_agrupadas=None, historial_agrupaciones=None):
     cont = Counter(p["estado"] for p in pares)
     resumen = [
         ["IMI CONCILIA - BORRADOR / NO APROBADO", ""],
@@ -32,8 +34,78 @@ def preparar_hojas(pares, revisiones, metadatos):
             p["observacion"], r.get("decision", "Pendiente") if p["revision"] else "No requiere",
             r.get("comentario", ""),
         ])
-    return {"Resumen": resumen, "Movimientos": [headers]+filas,
-            "Por_revisar": [headers]+[fila for fila in filas if fila[1] != "Conciliado exacto"]}
+    hojas = {"Resumen": resumen, "Movimientos": [headers]+filas,
+             "Por_revisar": [headers]+[fila for fila in filas
+                                      if fila[1] != "Conciliado exacto"]}
+    if agrupaciones is not None:
+        agrupaciones = list(agrupaciones)
+        revisiones_agrupadas = revisiones_agrupadas or {}
+        cob = cobertura(pares, agrupaciones, revisiones_agrupadas)
+        resumen.extend([
+            ["Grupos validados por operador (experimental)", cob["grupos_validados"]],
+            ["Movimientos bancarios vinculados en grupos",
+             cob["movimientos_banco_vinculados"]],
+            ["Asientos de libro vinculados en grupos",
+             cob["asientos_libro_vinculados"]],
+            ["Pendientes banco tras revisión de grupos",
+             cob["pendientes_banco_ajustados"]],
+            ["Pendientes libro tras revisión de grupos",
+             cob["pendientes_libro_ajustados"]],
+            ["ADVERTENCIA", "Grupos revisados no equivalen a aprobación contable"],
+        ])
+        grupos_cubiertos = {clave_grupo(g) for g in cob["grupos_validados_detalle"]}
+        filas_grupos = [[
+            "ID grupo", "Asiento libro", "Fecha libro", "Fecha banco",
+            "Cantidad mov. banco", "Total banco", "Importe libro",
+            "Diferencia", "Conflicto", "Decisión operador", "Revisor declarado",
+            "Fecha UTC", "Observaciones", "Fuente SHA256", "Validez de cobertura"
+        ]]
+        detalles = [[
+            "Grupo", "Asiento libro", "ID movimiento banco", "Fecha banco",
+            "Fecha libro", "Importe grupo banco", "Importe asiento libro",
+            "Estado revisión"
+        ]]
+        for grupo in agrupaciones:
+            clave = clave_grupo(grupo)
+            reg = revisiones_agrupadas.get(clave, {})
+            estado = reg.get("decision", "Pendiente")
+            filas_grupos.append([
+                clave, grupo["libro_id"], grupo["fecha_libro"],
+                grupo["fecha_banco"], grupo["cantidad_movimientos_banco"],
+                float(grupo["importe_banco"]), float(grupo["importe_libro"]),
+                float(grupo["diferencia"]),
+                "Sí" if grupo["conflicto"] else "No", estado,
+                reg.get("revisor_declarado", ""),
+                reg.get("fecha_utc", ""), reg.get("observaciones", ""),
+                reg.get("documentos_sha256", ""),
+                "Contabilizada en métricas" if clave in grupos_cubiertos
+                else "Sin cobertura validada",
+            ])
+            for banco_id in grupo["ids_movimientos_banco"]:
+                detalles.append([
+                    clave, grupo["libro_id"], banco_id,
+                    grupo["fecha_banco"], grupo["fecha_libro"],
+                    float(grupo["importe_banco"]), float(grupo["importe_libro"]),
+                    estado,
+                ])
+        historial = [[
+            "Fecha UTC", "SHA256 documentos", "ID grupo", "Asiento libro",
+            "IDs banco", "Decisión anterior", "Decisión nueva",
+            "Observaciones", "Revisor declarado", "Identidad autenticada"
+        ]]
+        for h in historial_agrupaciones or []:
+            historial.append([
+                h.get("fecha_utc", ""), h.get("documentos_sha256", ""),
+                h.get("grupo", ""), h.get("libro_id", ""),
+                h.get("movimientos_banco", ""),
+                h.get("decision_anterior", ""), h.get("decision_nueva", ""),
+                h.get("observaciones", ""), h.get("revisor_declarado", ""),
+                h.get("identidad_autenticada", "No"),
+            ])
+        hojas["Agrupaciones"] = filas_grupos
+        hojas["Detalle_grupos"] = detalles
+        hojas["Historial_grupos"] = historial
+    return hojas
 
 def exportar_xlsx(hojas):
     from openpyxl import Workbook
@@ -44,7 +116,9 @@ def exportar_xlsx(hojas):
     for title, rows in hojas.items():
         ws = w.create_sheet(title)
         for r in rows:
-            ws.append(r)
+            # No permitir que conceptos u observaciones controlen fórmulas Excel.
+            ws.append(["'" + c if isinstance(c, str) and c.lstrip().startswith("=")
+                       else c for c in r])
         ws.freeze_panes = "A2"
         for c in ws[1]:
             c.fill = PatternFill("solid", fgColor="0B6265")
@@ -56,7 +130,8 @@ def exportar_xlsx(hojas):
     w.save(buf)
     return buf.getvalue()
 
-def exportar_pdf(pares, revisiones, meta):
+def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
+                revisiones_agrupadas=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -115,6 +190,38 @@ def exportar_pdf(pares, revisiones, meta):
     ]))
     story.append(t)
     story.append(Spacer(1, 12))
+    if agrupaciones is not None:
+        regs = revisiones_agrupadas or {}
+        cov = cobertura(pares, agrupaciones, regs)
+        story.append(Paragraph(
+            "<b>Validación de agrupaciones (experimental)</b>", styles["IMIBody"]))
+        story.append(Paragraph(
+            f'Grupos confirmados por operador: {cov["grupos_validados"]}; '
+            f'movimientos banco vinculados: {cov["movimientos_banco_vinculados"]}; '
+            f'pendientes banco restantes: {cov["pendientes_banco_ajustados"]}; '
+            f'pendientes libro restantes: {cov["pendientes_libro_ajustados"]}.',
+            styles["IMISmall"]))
+        story.append(Paragraph(
+            "Las coincidencias exactas originales no incluyen grupos validados. "
+            "Estas revisiones son declaraciones del operador y NO acreditan "
+            "aprobación institucional.", styles["IMISmall"]))
+        for g in agrupaciones[:20]:
+            clave = clave_grupo(g)
+            reg = regs.get(clave, {})
+            msg = (
+                f'{g["libro_id"]}: {g["cantidad_movimientos_banco"]} '
+                f'movimientos, ARS {g["importe_banco"]}; '
+                f'estado: {reg.get("decision", "Pendiente")}; '
+                f'revisor declarado: {reg.get("revisor_declarado", "-")}; '
+                f'observaciones: {reg.get("observaciones", "")[:160]}'
+            )
+            story.append(Spacer(1, 4))
+            story.append(Paragraph(escape(msg), styles["IMISmall"]))
+        if len(agrupaciones) > 20:
+            story.append(Paragraph(
+                "Hay más agrupaciones: consultar detalle en Excel.",
+                styles["IMISmall"]))
+        story.append(Spacer(1, 12))
     story.append(Paragraph("<b>Movimientos para revisar</b>", styles["IMIBody"]))
     for p in [x for x in pares if x["revision"]][:40]:
         r = revisiones.get(p["id"], {})
