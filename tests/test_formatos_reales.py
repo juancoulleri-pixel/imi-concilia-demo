@@ -147,7 +147,7 @@ def test_diagnostico_saldos_y_retenciones_sin_modificar_fuente():
     assert Decimal(fila["saldo_esperado"])-Decimal(fila["saldo_informado"]) != 0
     assert fila["fecha"].startswith("2026-05")
     assert len(meta["retenciones_detalle"])==1
-    assert meta["retenciones_detalle"][0]["importe"]=="100"
+    assert Decimal(meta["retenciones_detalle"][0]["importe"])==Decimal(100)
 
 
 def test_fila_de_otro_periodo_es_explicitada_sin_corregir_fecha():
