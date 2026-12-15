@@ -38,6 +38,14 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
         ["Libro banco", metadatos.get("libro", "")],
         ["Estado", "Conciliación revisada por operador; aprobación institucional pendiente"],
     ]
+    if "cierre_mensual" in metadatos:
+        resumen.extend([
+            ["Estado cierre mensual", metadatos["cierre_mensual"]],
+            ["Observaciones pendientes de fuente",
+             metadatos.get("razones_cierre","")],
+            ["Primera fecha de incidencia de fuente",
+             metadatos.get("primera_fecha_riesgo","")],
+        ])
     if cob is None:
         resumen.extend([[k, v] for k, v in sorted(cont.items())])
     else:
@@ -112,7 +120,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
             "Fecha UTC", "Observaciones", "Fuente SHA256", "Validez de cobertura",
             "Tipo de grupo", "Cantidad débitos", "Cantidad créditos",
             "Total débitos", "Total créditos",
-            "Tipo de operación declarado", "Período beneficio declarado"
+            "Tipo de operación declarado", "Período beneficio declarado",
+            "Alcance de validación", "Salvedades contables no resueltas"
         ]]
         detalles = [[
             "Grupo", "Asiento libro", "ID movimiento banco", "Fecha banco",
@@ -141,6 +150,10 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                 float(grupo.get("total_creditos", 0)),
                 reg.get("tipo_operacion",""),
                 reg.get("periodo_beneficio",""),
+                ("OPERATIVA PARCIAL - NO CIERRA MES"
+                 if reg.get("validacion_parcial") else
+                 "Operativa sin salvedad local"),
+                reg.get("salvedades_control",""),
             ])
             for banco_id in grupo["ids_movimientos_banco"]:
                 detalles.append([
@@ -153,7 +166,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
             "Fecha UTC", "SHA256 documentos", "ID grupo", "Asiento libro",
             "IDs banco", "Decisión anterior", "Decisión nueva",
             "Observaciones", "Revisor declarado", "Identidad autenticada",
-            "Tipo operación declarado", "Período beneficio declarado"
+            "Tipo operación declarado", "Período beneficio declarado",
+            "Validación parcial", "Salvedades contables"
         ]]
         for h in historial_agrupaciones or []:
             historial.append([
@@ -165,10 +179,18 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
                 h.get("identidad_autenticada", "No"),
                 h.get("tipo_operacion",""),
                 h.get("periodo_beneficio",""),
+                "Sí" if h.get("validacion_parcial") else "No",
+                h.get("salvedades_control",""),
             ])
         hojas["Agrupaciones"] = filas_grupos
         hojas["Detalle_grupos"] = detalles
         hojas["Historial_grupos"] = historial
+        resumen.append([
+            "Grupos de validación operativa parcial",
+            sum(rev.get("decision") == "Validada por operador" and
+                bool(rev.get("validacion_parcial"))
+                for rev in revisiones_agrupadas.values())
+        ])
     if compensaciones is not None:
         hojas["Compensaciones_posibles"] = hoja_compensaciones(compensaciones)
         resumen.append(["Reversos/compensaciones sugeridos (sin aprobar)",
@@ -300,6 +322,21 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
     ]:
         story.append(Paragraph(f"<b>{escape(key)}:</b> {escape(str(value))}", styles["IMIBody"]))
     story.append(Spacer(1, 12))
+    if "cierre_mensual" in meta:
+        story.append(Paragraph(
+            "<b>Estado de cierre mensual:</b> "
+            + escape(str(meta.get("cierre_mensual","No verificado"))),
+            styles["IMIBody"]))
+        if meta.get("razones_cierre"):
+            story.append(Paragraph(
+                "Salvedades de fuente: "
+                + escape(str(meta["razones_cierre"])),
+                styles["IMISmall"]))
+        story.append(Paragraph(
+            "La validación operativa parcial de un lote NO habilita el "
+            "cierre mensual ni certifica los saldos del libro.",
+            styles["IMISmall"]))
+        story.append(Spacer(1, 12))
     if agrupaciones is not None:
         efectivos = estados_conciliados(
             pares, agrupaciones, revisiones_agrupadas or {})
