@@ -125,3 +125,14 @@ def test_maqueta_original_compatibilidad():
     a, _ = leer_extracto_pdf(pdf)
     b, _ = leer_libro_auto(libro, periodo=(2026, 5))
     assert len(a) == len(b) == 6
+
+
+
+def test_anomalias_de_otros_meses_no_invalidan_el_actual():
+    # Un saldo erróneo en junio no debe invalidar el mes mayo.
+    _, meta_mayo = leer_libro_auto(
+        _excel(error_saldo=True, fecha_fuera=True), periodo=(2026, 5))
+    assert meta_mayo["saldo_coherente"]
+    assert meta_mayo["errores_saldo"] == []
+    assert meta_mayo["errores_saldo_otros_periodos"]
+    assert any("fuera del período" in aviso for aviso in meta_mayo["advertencias"])
