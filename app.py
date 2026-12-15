@@ -16,7 +16,8 @@ from reportes import exportar_pdf, exportar_xlsx, preparar_hojas
 from formatos_reales import leer_extracto_pdf, leer_libro_auto, sugerir_agrupaciones
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
-                                  pendientes_detallados, ESTADOS)
+                                  pendientes_detallados, estados_conciliados,
+                                  ESTADO_GRUPO_CONCILIADO, ESTADOS)
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="IMI Concilia | Demo", page_icon="🏦", layout="wide")
@@ -214,32 +215,44 @@ with tab_concilia:
         grupos = sugerir_agrupaciones(pares)
         cobertura_actual = cobertura(
             pares, grupos, st.session_state.revisiones_grupos)
-        usados_b_actual = cobertura_actual["ids_banco_vinculados"]
-        usados_l_actual = cobertura_actual["ids_libro_vinculados"]
-        st.caption("Indicadores ORIGINALES del motor de reglas; los grupos "
-                   "validados por operador se muestran por separado más abajo.")
-        estados = {x: sum(p["estado"] == x for p in pares) for x in
+        pares_actualizados = estados_conciliados(
+            pares, grupos, st.session_state.revisiones_grupos)
+        estados = {x: sum(p["estado"] == x for p in pares_actualizados) for x in
                    ("Conciliado exacto", "Revisar fecha", "Revisar importe",
                     "Pendiente banco", "Pendiente libro")}
+        st.caption("ESTADO ACTUALIZADO: incluye agrupaciones confirmadas "
+                   "por el operador. No equivale a aprobación institucional.")
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Exactos", estados["Conciliado exacto"])
-        c2.metric("Sugerencias", estados["Revisar fecha"]+estados["Revisar importe"])
-        c3.metric("Pendientes banco (reglas)", estados["Pendiente banco"])
-        c4.metric("Pendientes libro (reglas)", estados["Pendiente libro"])
+        c1.metric("Exactos individuales", estados["Conciliado exacto"])
+        c2.metric("Banco conciliado por grupos",
+                  cobertura_actual["movimientos_banco_vinculados"])
+        c3.metric("Solo en extracto", estados["Pendiente banco"])
+        c4.metric("Solo en libro", estados["Pendiente libro"])
+        if (estados["Pendiente banco"] == 0
+                and estados["Pendiente libro"] == 0
+                and not (estados["Revisar fecha"] + estados["Revisar importe"])):
+            st.success("Todos los movimientos y asientos están vinculados "
+                       "en esta conciliación experimental.")
+        with st.expander("Ver diagnóstico original antes de revisar los grupos"):
+            st.caption("Estos valores históricos se conservan para auditoría. "
+                       "No representan las operaciones que siguen pendientes.")
+            st.write({
+                "Pendientes originales de extracto": sum(
+                    p["estado"] == "Pendiente banco" for p in pares),
+                "Pendientes originales de libro": sum(
+                    p["estado"] == "Pendiente libro" for p in pares),
+            })
         if saldos_errores:
             st.error("Revisar cadena de saldos: " + ", ".join(saldos_errores))
         else:
             st.success("Cadena de saldos del extracto consistente.")
         todos = []
-        for p in pares:
+        for p in pares_actualizados:
             b, l = p["banco"], p["libro"]
             todos.append({
-                "ID": p["id"], "Resultado": p["estado"],
-                "Revisión agrupada": (
-                    "Vinculado en grupo (experimental)"
-                    if ((b and b.id in usados_b_actual)
-                        or (l and l.id in usados_l_actual))
-                    else ""),
+                "ID": p["id"], "Resultado actual": p["estado"],
+                "Grupo": p["grupo_conciliacion"],
+                "Asiento vinculado": p["asiento_vinculado"],
                 "Banco: fecha": b.fecha.strftime("%d/%m/%Y") if b else "",
                 "Banco: importe": float(b.importe) if b else None,
                 "Libro: fecha": l.fecha.strftime("%d/%m/%Y") if l else "",
@@ -247,11 +260,24 @@ with tab_concilia:
                 "Diferencia": float(p["diferencia"]) if p["diferencia"] is not None else None,
                 "Acción": p["observacion"],
             })
-        filtro = st.selectbox("Filtrar", ["Todos", "Sólo exactos", "Sólo diferencias y pendientes"])
-        mostrar = [x for x in todos if filtro == "Todos" or
-                   (filtro == "Sólo exactos" and x["Resultado"] == "Conciliado exacto") or
-                   (filtro == "Sólo diferencias y pendientes" and x["Resultado"] != "Conciliado exacto")]
-        st.dataframe(pd.DataFrame(mostrar), hide_index=True, use_container_width=True)
+        filtro = st.selectbox("Filtrar", [
+            "Todos", "Solo exactos individuales", "Conciliados por agrupación",
+            "Solo diferencias y pendientes"
+        ])
+        mostrar = [x for x in todos if
+                   filtro == "Todos" or
+                   (filtro == "Solo exactos individuales" and
+                    x["Resultado actual"] == "Conciliado exacto") or
+                   (filtro == "Conciliados por agrupación" and
+                    x["Resultado actual"] == ESTADO_GRUPO_CONCILIADO) or
+                   (filtro == "Solo diferencias y pendientes" and
+                    x["Resultado actual"] not in (
+                        "Conciliado exacto", ESTADO_GRUPO_CONCILIADO))]
+        if mostrar:
+            st.dataframe(pd.DataFrame(mostrar), hide_index=True,
+                         use_container_width=True)
+        else:
+            st.success("No hay operaciones para el filtro seleccionado.")
         if grupos:
             st.markdown("#### Revisión de conciliaciones agrupadas")
             st.warning("Las agrupaciones son propuestas. Confirmarlas aquí registra "
