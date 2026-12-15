@@ -164,6 +164,48 @@ no constituye una aprobación institucional ni certificación contable.
 Al revocar una validación los movimientos recuperan su estado pendiente
 tanto en pantalla como en los nuevos reportes.
 
+## Cotejo de una nómina escaneada (nuevo)
+
+La pestaña **06 · Expediente y nómina** se habilita **solo** en una
+instalación institucional autorizada, con IMI_ENTORNO_PRIVADO=true.
+
+1. Cargar el extracto bancario y el libro banco del período.
+2. Abrir **06 · Expediente y nómina** y cargar el PDF del expediente
+   (máximo 15 MB, 75 páginas).
+3. Identificar **las páginas de UNA misma nómina**. La opción
+   «Buscar páginas candidatas automáticamente» aplica OCR local a los
+   encabezados, sin asegurar que pertenezcan al mismo mes. Revisar
+   la resolución y el período antes de seleccionar.
+4. Indicar las páginas (ejemplo: 27-28) y presionar
+   **Extraer importes de estas páginas**. Se usa Tesseract local
+   para leer la columna monetaria de las tablas escaneadas.
+5. Revisar **todas las filas, no solamente las vacías**. En una
+   prueba local con el escaneo aportado se detectaron 50 filas, pero
+   el OCR solo interpretó preliminarmente 36 importes; algunos de
+   esos valores pueden estar mal leídos. **Nunca se aprueban
+   automáticamente**. Corregir los importes contra el PDF y dejar
+   constancia de la revisión.
+6. Seleccionar un grupo de conciliación (asiento de libro). El cotejo
+   compara la distribución de importes autorizados contra los débitos
+   bancarios del grupo, respetando importes repetidos. Los créditos
+   se tratan por separado: no se presume que sean devoluciones.
+7. Descargar Excel o PDF de cotejo de la pestaña 06. El Excel general
+   de la pestaña 04 incorpora hojas Cotejo_nomina, Importes_nomina
+   y Diferencias_nomina si se realizó un cotejo asociado a ese par
+   de documentos.
+
+La extracción no almacena nombres, DNI, CUIT, CUIL ni CBU de los
+beneficiarios; solo página, índice de lectura e importes.
+Una igualdad de importes **no prueba identidad del destinatario**
+cuando el extracto no incluye identificadores de los receptores.
+No se modifica el libro banco, no se ordenan pagos ni se aprueba
+la conciliación. Las revisiones se conservan únicamente en la sesión
+hasta exportar.
+
+**Limitación técnica:** el detector requiere tablas con bordes y
+la columna de montos situada hacia la derecha. En documentos deteriorados
+o diseños diferentes puede fallar; la revisión manual es obligatoria.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
