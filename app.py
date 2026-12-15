@@ -335,8 +335,13 @@ with tab_expedientes:
     st.write("Cargá documentos que acrediten pagos o ingresos efectivamente realizados. "
              "El sistema extrae candidatos, conserva el documento de origen y exige "
              "confirmación humana antes de generar el Excel.")
-    st.error("Esta función es experimental. En el sitio público cargá SOLO documentos "
-             "ficticios: NO subas expedientes, cuentas ni comprobantes institucionales reales.")
+    if MODO_PRIVADO:
+        st.warning("Extracción documental experimental: validación únicamente en "
+                   "entorno autorizado. No incorporará órdenes pendientes ni facturas "
+                   "como transferencias ejecutadas.")
+    else:
+        st.error("Esta función es experimental. En el sitio público cargá SOLO "
+                 "documentos ficticios: NO subas expedientes ni comprobantes reales.")
     st.caption("No se registran pagos en SIIF ni se alteran datos bancarios. "
                "Las facturas y órdenes de pago no acreditan una transferencia ejecutada.")
     demo_exp = generar_expedientes_ficticios()
