@@ -154,4 +154,6 @@ def test_fila_de_otro_periodo_es_explicitada_sin_corregir_fecha():
     _,meta=leer_libro_auto(_excel(fecha_fuera=True),periodo=(2026,5))
     assert len(meta["asientos_intercalados_detalle"])==1
     assert meta["asientos_intercalados_detalle"][0]["fecha"]=="2026-06-01"
+    assert meta["asientos_intercalados_detalle"][0]["fecha_contexto_previa"]=="2026-05-02"
+    assert meta["asientos_intercalados_detalle"][0]["fecha_contexto_siguiente"]=="2026-05-04"
     assert meta["retenciones_cantidad"]==0
