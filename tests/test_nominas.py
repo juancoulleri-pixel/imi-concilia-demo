@@ -7,7 +7,8 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from nominas import (
     paginas_seleccionadas,leer_monto_manual,_monto_por_ocr,extraer_nomina,
-    comparar_grupo,preparar_hojas_cotejo,exportar_pdf_cotejo,NominaError)
+    comparar_grupo,preparar_hojas_cotejo,exportar_pdf_cotejo,
+    validar_total_autorizado,NominaError)
 from reportes import exportar_xlsx
 
 
@@ -120,3 +121,25 @@ def test_importes_repetidos_no_sustituyen_identidad():
     assert res["coincidencias_por_importe"]==2
     assert res["extras_en_banco"]==1
     assert res["importes_banco_sin_nomina"]==[("100.00",1)]
+
+
+
+def test_total_resolucion_advierte_error_ocr_aun_con_filas_completas():
+    filas=[
+        {"id_fila":"N001","importe":"450000"},
+        {"id_fila":"N002","importe":"800000"},
+    ]
+    sin_error=validar_total_autorizado(filas,"1250000")
+    assert sin_error["coincide"]
+    assert sin_error["diferencia"]==Decimal(0)
+    filas[0]["importe"]="50000"  # Error OCR con número legible.
+    inconsistente=validar_total_autorizado(filas,"1250000")
+    assert not inconsistente["coincide"]
+    assert inconsistente["diferencia"]==Decimal("-400000")
+    assert not inconsistente["filas_incompletas"]
+    filas[0]["importe"]=""
+    sin_lectura=validar_total_autorizado(filas,"1250000")
+    assert not sin_lectura["coincide"]
+    assert sin_lectura["filas_incompletas"]==["N001"]
+    with pytest.raises(NominaError,match="total autorizado"):
+        validar_total_autorizado(filas,"")
