@@ -275,3 +275,25 @@ def hoja_casos(casos,decisiones,historial):
         ])
     return {"Casos_complementarios":filas,
             "Historial_complementarios":his}
+
+
+
+def pendientes_efectivos(pares_actualizados):
+    """Listas de pendientes reales, excluyendo los que ya se verificaron."""
+    resultado={"banco":[],"libro":[]}
+    for p in pares_actualizados:
+        if p["estado"]=="Pendiente banco" and p.get("banco"):
+            b=p["banco"]
+            resultado["banco"].append({
+                "ID":b.id,"Fecha":b.fecha.strftime("%d/%m/%Y"),
+                "Importe (ARS)":float(b.importe),"Descripción":b.concepto,
+                "Referencia":b.referencia,
+                "Situación":"Solo en extracto (sin vincular)"})
+        elif p["estado"]=="Pendiente libro" and p.get("libro"):
+            l=p["libro"]
+            resultado["libro"].append({
+                "ID":l.id,"Fecha":l.fecha.strftime("%d/%m/%Y"),
+                "Importe (ARS)":float(l.importe),"Descripción":l.concepto,
+                "Referencia":l.referencia,
+                "Situación":"Solo en libro (sin vincular)"})
+    return resultado
