@@ -206,6 +206,58 @@ hasta exportar.
 la columna de montos situada hacia la derecha. En documentos deteriorados
 o diseños diferentes puede fallar; la revisión manual es obligatoria.
 
+## Reconocimiento automático del banco y reversos potenciales
+
+La entidad se identifica de modo conservador, con fundamento visible:
+
+1. **CBU del titular en cabecera**: se valida la longitud de 22 dígitos y
+   los dos dígitos verificadores (BCRA, ponderador 9713). No utilizar
+   CBU de beneficiarios, destinatarios o líneas de transferencias.
+2. **Registro PRIVADO de cuentas institucionales verificadas**: cuando
+   un PDF no trae CBU o nombre del banco pero sí la cuenta completa,
+   el operador selecciona la entidad en 02 · Documentos, coteja su
+   constancia y marca el control antes de pulsar
+   «Registrar cuenta verificada en esta PC».
+   La próxima carga identifica esa cuenta automáticamente.
+3. **Nombre textual de la entidad en cabecera**. Si contradice el CBU
+   o registro, se informa un conflicto y se bloquea la conciliación.
+4. **Firma de formato PDF**: sirve para reconocer cómo leer movimientos,
+   pero NO acredita por sí sola el banco emisor.
+
+En Docker experimental el registro se guarda como
+/app/private/cuentas_institucionales.json en un volumen privado local
+denominado imi_concilia_cuentas. Ni el JSON ni las cuentas se versionan.
+El contenedor persiste el registro al reconstruirse. Si se utiliza
+docker compose down -v se destruye el volumen y se pierden las
+asociaciones. No compartir ni exportar este volumen fuera de
+instalaciones autorizadas. La identidad de quien registra la
+cuenta no está autenticada en esta demo.
+
+Si el documento solo permite identificar la cuenta titular
+pero no hay CBU o texto de banco, **primero** elegir manualmente el
+banco y registrar la asociación verificada. El sistema no deduce
+que una cuenta cuyo número comienza en 099 sea del banco 094:
+son identificadores de naturaleza distinta.
+
+### Posibles compensaciones y reversos
+
+Al crear propuestas de agrupación 1:N, IMI Concilia busca pares de
+débito/crédito del mismo importe absoluto y fechas compatibles.
+
+- Una **referencia distintiva compartida** aporta evidencia reforzada,
+  pero sigue requiriendo revisión humana.
+- Sin referencia fiable, solo sugiere un par cuando **fecha e importe
+  coinciden**; la evidencia es débil. Los valores vacíos o referencias
+  como 0 no se consideran válidos para afirmar el mismo origen.
+- Si hay más de un débito candidato o crédito posible, se etiqueta
+  **ambiguo** y no se selecciona arbitrariamente.
+- No altera el neto ya conciliado ni aprueba que el crédito sea una
+  devolución.
+
+La pestaña 03 muestra **Posibles reversos y compensaciones**.
+El Excel del informe incorpora **Compensaciones_posibles** y el PDF
+explicita que las coincidencias no están acreditadas.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
