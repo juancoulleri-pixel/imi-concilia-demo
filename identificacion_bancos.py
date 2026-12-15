@@ -170,7 +170,9 @@ def identificar_banco(texto,*,cuenta_titular=None,registro=None):
     registro=registro or {}
     cuenta=normalizar_cuenta(cuenta_titular)
     codigo_reg=registro.get(cuenta) if cuenta else None
-    por_nombre=detectar_banco(texto)
+    cabecera_sin_cbu="\n".join(line for line in str(texto or "").splitlines()[:45]
+                                 if not re.search(r"\bCBU\b",line,re.I))
+    por_nombre=detectar_banco(cabecera_sin_cbu)
     codigo_nombre=(por_nombre.get("codigo")
                    if por_nombre.get("estado")=="identificado" else None)
     fuentes=[]
