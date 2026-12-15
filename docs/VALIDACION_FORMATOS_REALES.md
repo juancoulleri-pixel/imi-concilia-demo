@@ -279,6 +279,60 @@ La pestaña 03 muestra **Posibles reversos y compensaciones**.
 El Excel del informe incorpora **Compensaciones_posibles** y el PDF
 explicita que las coincidencias no están acreditadas.
 
+## Agosto 2026: diagnóstico sin introducir emparejamientos falsos
+
+Se añadió un módulo independiente, revision_pendientes.py, sin cambiar
+el motor de coincidencias exactas de core.py:
+
+- **Bloques N:N con importes repetidos:** si banco y libro contienen
+  igual importe, fecha y multiplicidad (por ejemplo dos pagos de un mismo
+  valor en cada fuente), se presenta el conjunto completo. No se asigna
+  arbitrariamente cuál transferencia corresponde a qué beneficiario.
+  Se requiere revisión humana, con observación y responsable declarado.
+- **Desfase de fecha:** las propuestas únicas que core.py clasifica como
+  Revisar fecha pueden documentarse expresamente. No se convierten en
+  coincidencias exactas automáticamente.
+- Los cambios tienen un registro reversible, enlazado a la huella del
+  par de documentos, con exportación en las hojas
+  Casos_complementarios e Historial_complementarios.
+- **Bloqueo de cierre:** si el libro tiene inconsistencias de saldo,
+  asientos de otros meses intercalados, cuentas no verificadas u otras
+  advertencias bloqueantes, los nuevos casos se pueden visualizar,
+  pero NO se pueden confirmar como conciliados. En agosto hay que
+  aclarar esos problemas con la oficina usuaria primero.
+- **Estado efectivo:** los formularios verificados actualizan la lista
+  operativa y la hoja Por_revisar, sin cambiar el core.py ni los
+  movimientos originales. Al revocar una revisión reaparecen los
+  pendientes. La relación N:N no demuestra identidad individual.
+
+En **02 · Documentos** se muestran los detalles calculados por fila:
+saldo anterior, créditos, débitos, retenciones, saldo esperado,
+saldo registrado y diferencia, además de las fechas fuera del período
+y las retenciones aisladas. En el Excel se exportan Saldos_observados,
+Retenciones_aisladas y Fechas_intercaladas. Nunca se corrige el libro
+fuente automáticamente.
+
+### Período de las becas
+
+En 03 · Conciliación el operador puede declarar **naturaleza del
+pago** (Becas, Proveedores, Honorarios, etc.) y **período del beneficio**
+(MM/AAAA) para cada lote 1:N. Son datos documentales, no predicciones
+basadas en fecha bancaria, cantidad ni importe. Por ejemplo, las
+transferencias ejecutadas en agosto no demuestran por sí solas a qué
+período del beneficio corresponden. El expediente y la nómina son la
+fuente de ese dato. La etiqueta y su historial se exportan en las
+hojas Agrupaciones e Historial_grupos.
+
+### Control del total autorizado en el OCR
+
+En 06 · Expediente y nómina puede indicarse el total autorizado
+según resolución. Una nómina NO podrá marcarse revisada si tiene
+filas incompletas, si no se declaró el total autorizado o si la suma
+de los importes corregidos difiere de ese total. Un OCR que lee una
+fila de 450000 como 50000 debe disparar una diferencia de 400000
+antes de registrar la revisión. La comparación aritmética sigue sin
+acreditar la identidad de los beneficiarios ni ejecución bancaria.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
