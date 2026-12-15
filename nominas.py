@@ -294,7 +294,8 @@ def comparar_grupo(grupo,pares,filas):
 
 
 
-def preparar_hojas_cotejo(cotejo,filas,expediente,paginas,revisado=False):
+def preparar_hojas_cotejo(cotejo,filas,expediente,paginas,revisado=False,
+                         total_autorizado=None):
     """Hojas de un cotejo exploratorio sin almacenar nombres de beneficiarios."""
     resumen=[
         ["IMI CONCILIA - COTEJO DOCUMENTAL / BORRADOR",""],
@@ -315,6 +316,16 @@ def preparar_hojas_cotejo(cotejo,filas,expediente,paginas,revisado=False):
         ["Neto bancario (ARS)",float(cotejo["neto_bancario"])],
         ["Advertencia","La igualdad de montos NO prueba identidad del beneficiario"],
     ]
+    if total_autorizado is not None and str(total_autorizado).strip():
+        revision_total=validar_total_autorizado(filas,total_autorizado)
+        resumen.extend([
+            ["Monto autorizado según resolución (declarado)",
+             float(revision_total["total_autorizado"])],
+            ["Diferencia nómina menos resolución",
+             float(revision_total["diferencia"])],
+            ["Coincidencia contra resolución (no verifica destinatario)",
+             "Sí" if revision_total["coincide"] else "No"],
+        ])
     encabezado=["Fila OCR","Página","N° celda","Importe (ARS)","Procedencia"]
     detalle=[]
     for row in filas:
@@ -340,7 +351,8 @@ def preparar_hojas_cotejo(cotejo,filas,expediente,paginas,revisado=False):
     }
 
 
-def exportar_pdf_cotejo(cotejo,expediente,paginas,revisado=False):
+def exportar_pdf_cotejo(cotejo,expediente,paginas,revisado=False,
+                        total_autorizado=None):
     """PDF sin identidades personales; borrador de prueba, sin certificación."""
     from reportlab.pdfgen import canvas
     from reportlab.lib.pagesizes import A4
@@ -370,6 +382,11 @@ def exportar_pdf_cotejo(cotejo,expediente,paginas,revisado=False):
         ("Revision de importes por operador","Si" if revisado else "No"),
         ("Resultado",str(cotejo["estado"])[:65]),
     ]
+    if total_autorizado is not None and str(total_autorizado).strip():
+        autorizado=leer_monto_manual(total_autorizado)
+        lineas.append(("Monto autorizado de resolucion (ARS)",str(autorizado)))
+        lineas.append(("Diferencia nomina-autorizado (ARS)",
+                       str(cotejo["total_nomina"]-autorizado)))
     y=height-115
     for clave,valor in lineas:
         doc.setFont("Helvetica-Bold",9)
