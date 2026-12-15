@@ -117,7 +117,8 @@ def cobertura(pares, grupos, revisiones):
 
 def guardar_revisiones(grupos, pares, guardadas, cambios, *,
                       revisor, documento_id, evidencia_verificada=False,
-                      puede_confirmar=True, ahora=None):
+                      puede_confirmar=True, validacion_parcial=False,
+                      salvedades_control="", ahora=None):
     """Operación atómica: errores no devuelven aprobaciones parciales.
 
     cambios: [{clave, decision, observaciones}]; no admite claves inventadas.
@@ -153,11 +154,22 @@ def guardar_revisiones(grupos, pares, guardadas, cambios, *,
             raise RevisionAgrupacionError(
                 "El período del beneficio debe indicarse como MM/AAAA.")
         previo = nuevas.get(clave, {}).get("decision", "Pendiente")
+        es_parcial = bool(
+            decision == "Validada por operador" and validacion_parcial)
+        motivo_parcial = (str(salvedades_control).strip()[:500]
+                          if es_parcial else "")
+        if es_parcial and not motivo_parcial:
+            raise RevisionAgrupacionError(
+                "La validación parcial requiere registrar las salvedades.")
         if (previo == decision
                 and nuevas.get(clave, {}).get("observaciones", "") == nota
                 and nuevas.get(clave, {}).get("tipo_operacion", "") == concepto
                 and nuevas.get(clave, {}).get("periodo_beneficio", "") ==
-                periodo_beneficio):
+                periodo_beneficio
+                and nuevas.get(clave, {}).get("validacion_parcial", False)
+                == es_parcial
+                and nuevas.get(clave, {}).get("salvedades_control", "")
+                == motivo_parcial):
             continue
         if decision != "Pendiente" and not nota:
             raise RevisionAgrupacionError("Explicá la decisión en Observaciones.")
@@ -191,6 +203,8 @@ def guardar_revisiones(grupos, pares, guardadas, cambios, *,
             "documentos_sha256": str(documento_id),
             "tipo_operacion": concepto,
             "periodo_beneficio": periodo_beneficio,
+            "validacion_parcial": es_parcial,
+            "salvedades_control": motivo_parcial,
         }
         eventos.append({
             "fecha_utc": fecha_iso, "documentos_sha256": str(documento_id),
@@ -201,6 +215,8 @@ def guardar_revisiones(grupos, pares, guardadas, cambios, *,
             "revisor_declarado": str(revisor).strip()[:100],
             "tipo_operacion": concepto,
             "periodo_beneficio": periodo_beneficio,
+            "validacion_parcial": es_parcial,
+            "salvedades_control": motivo_parcial,
             "identidad_autenticada": "No",
         })
     return nuevas, eventos
