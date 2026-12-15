@@ -224,6 +224,11 @@ with tab_docs:
                 f'({banco_detectado["codigo"]}). '
                 f'Método: {banco_detectado.get("metodo", "No declarado")}. '
                 f'Confianza: {banco_detectado.get("confianza", "No confirmada")}.')
+            if marca_visual.get("estado") == "identificado":
+                st.caption(
+                    "Evidencia adicional: el nombre del banco fue reconocido "
+                    "por OCR local en el logotipo del PDF (aunque no se "
+                    "encuentre en el texto extraíble).")
         elif banco_detectado["estado"] == "conflicto":
             st.error("Banco: evidencias contradictorias. "
                      + banco_detectado["detalle"])
