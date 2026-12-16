@@ -8,7 +8,7 @@ import pytest
 from core import Movimiento,conciliar
 from revision_pendientes import proponer_casos,clave_caso,guardar_casos
 from altas_libro import (
-    AltaLibroError,pendientes_del_banco,validar_propuesta,
+    AltaLibroError,pendientes_del_banco,asientos_similares,validar_propuesta,
     registrar_propuesta,preparar_hojas_propuestas,construir_libro_ensayo)
 from reportes import exportar_xlsx
 from formatos_reales import leer_libro_auto
@@ -187,3 +187,14 @@ def test_borrador_bloquea_fuente_inconsistente():
         with pytest.raises(AltaLibroError):
             construir_libro_ensayo(libro_ficticio(),[p],
                                   meta_l=meta,documentos_id=DOC_ID)
+
+
+
+def test_alta_duplicada_por_fecha_cercana_se_detecta_antes_de_ofrecerla():
+    m,_=caso_bosco()
+    similar=mov("L002","2026-08-19",-1148378.11,
+                "PROVEEDOR FICTICIO")
+    lejana=mov("L003","2026-07-01",-1148378.11,
+                "OTRO PROVEEDOR")
+    assert [x.id for x in asientos_similares(m,[similar,lejana])]==["L002"]
+    assert asientos_similares(m,[lejana])==[]
