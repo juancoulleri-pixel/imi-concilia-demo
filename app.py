@@ -26,8 +26,9 @@ from nominas import (NominaError, extraer_nomina, buscar_paginas_candidatas,
 from controles_parciales import evaluar_operacion, estado_cierre_mensual
 from altas_libro import (
     AltaLibroError, pendientes_del_banco, sugerir_beneficiario,
-    asientos_similares, validar_propuesta, registrar_propuesta, preparar_hojas_propuestas,
-    construir_libro_ensayo)
+    asientos_similares, validar_propuesta, registrar_propuesta,
+    preparar_hojas_propuestas, construir_libro_ensayo,
+    marcar_altas_no_aprobadas, ESTADO_ALTA_PENDIENTE)
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
                                   estados_conciliados,
@@ -237,7 +238,8 @@ if archivo_b and archivo_l:
             if len(periodos_b) != 1 or len(periodos_l) != 1 or periodos_b != periodos_l:
                 errores.append("Los documentos no corresponden al mismo mes y año.")
             else:
-                pares = conciliar(mov_b, mov_l)
+                pares = marcar_altas_no_aprobadas(
+                    conciliar(mov_b, mov_l), meta_l)
                 _, _, saldos_errores = saldos_extracto(mov_b)
     except Exception as e:
         errores.append(str(e))
@@ -405,7 +407,8 @@ with tab_concilia:
             st.session_state.revisiones_casos)
         estados = {x: sum(p["estado"] == x for p in pares_actualizados) for x in
                    ("Conciliado exacto", "Revisar fecha", "Revisar importe",
-                    "Pendiente banco", "Pendiente libro")}
+                    "Pendiente banco", "Pendiente libro",
+                    ESTADO_ALTA_PENDIENTE)}
         st.caption("ESTADO ACTUALIZADO: incluye agrupaciones 1:N y "
                    "revisiones complementarias verificadas por operador. "
                    "No equivale a aprobación institucional.")
@@ -423,13 +426,20 @@ with tab_concilia:
                        "no son coincidencias exactas automáticas.")
         c3.metric("Solo en extracto", estados["Pendiente banco"])
         c4.metric("Solo en libro", estados["Pendiente libro"])
+        if estados[ESTADO_ALTA_PENDIENTE]:
+            st.error(
+                f'{estados[ESTADO_ALTA_PENDIENTE]} movimiento(s) '
+                "coinciden únicamente con asientos generados DESDE EL "
+                "PROPIO EXTRACTO en una copia de prueba. Permanecen "
+                "PENDIENTES; no son conciliaciones exactas independientes.")
         st.caption(
             f'Otras diferencias por revisar: '
             f'{estados["Revisar fecha"] + estados["Revisar importe"]}. '
             "No forman parte del contador «Solo en extracto/libro».")
         if (estados["Pendiente banco"] == 0
                 and estados["Pendiente libro"] == 0
-                and not (estados["Revisar fecha"] + estados["Revisar importe"])):
+                and not (estados["Revisar fecha"] + estados["Revisar importe"]
+                         + estados[ESTADO_ALTA_PENDIENTE])):
             cierre_estado = estado_cierre_mensual(
                 meta_l, cuentas_compatibles=compatible,
                 errores=errores, saldos_extracto_errores=saldos_errores)
