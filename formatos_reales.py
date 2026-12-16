@@ -145,6 +145,7 @@ def leer_libro_institucional(data, periodo):
         raise ValueError("Faltan columnas de la hoja principal del libro.")
     registros, fallas, prev_saldo = [], [], None
     detalles_diferencias_saldo = []
+    altas_de_prueba = []
     for idx, row in df.iterrows():
         deb, cred, ret = (_importe(row[cols[c]]) for c in
                           ("debitos", "creditos", "retenciones"))
@@ -175,6 +176,15 @@ def leer_libro_institucional(data, periodo):
         prev_saldo = saldo
         concepto = row[cols["beneficiario"]]
         ref = row[cols["expediente"]] if "expediente" in cols else None
+        # Marcador explícito en K: un asiento construido a partir del
+        # propio extracto NO puede considerarse prueba independiente
+        # de conciliación ni habilitar cierre del mes.
+        tipo_comp = str(row.iloc[10] or "") if len(row) >= 11 else ""
+        if "ALTA DE PRUEBA" in tipo_comp.upper():
+            altas_de_prueba.append({
+                "fila": fila, "fecha": d.isoformat(),
+                "sin_respaldo": "SIN RESPALDO" in tipo_comp.upper(),
+            })
         registros.append({
             "fila": fila, "fecha": d, "debito": deb, "credito": cred,
             "retencion": ret, "saldo": saldo,
@@ -218,9 +228,20 @@ def leer_libro_institucional(data, periodo):
         avisos.append(f"{len(fallas_otros)} inconsistencia(s) de saldo "
                       "fuera del período seleccionado; no se atribuyen a "
                       f"{mes:02d}/{anio}, pero requieren revisión por separado.")
+    altas_mes = [
+        x for x in altas_de_prueba
+        if x["fecha"][:7] == f"{anio:04d}-{mes:02d}"
+    ]
+    if altas_mes:
+        avisos.append(
+            f"{len(altas_mes)} asiento(s) importado(s) desde un LIBRO "
+            "DE PRUEBA GENERADO POR CONCILIA: NO constituyen "
+            "conciliaciones independientes ni habilitan el cierre.")
     return movimientos, {
         "formato": "Libro Banco institucional IMI",
         "cuenta": cuenta,
+        "altas_sin_aprobacion": altas_mes,
+        "altas_sin_respaldo": sum(x["sin_respaldo"] for x in altas_mes),
         "saldo_inicial": saldo_inicial,
         "saldo_final": del_mes[-1]["saldo"],
         "saldo_coherente": not bool(fallas_mes),
