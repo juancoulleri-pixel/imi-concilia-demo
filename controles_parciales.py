@@ -83,6 +83,10 @@ def estado_cierre_mensual(meta_l, *, cuentas_compatibles=True,
         razones.append("Hay errores de importación/identificación documental.")
     if saldos_extracto_errores:
         razones.append("La cadena de saldos bancarios presenta diferencias.")
+    if meta_l.get("altas_sin_aprobacion"):
+        razones.append(
+            "El libro incluye asientos propuestos desde el extracto: "
+            "no son conciliaciones independientes ni permiten cierre.")
     if eventos:
         razones.append(
             f"{len(eventos)} incidencia(s) de saldo o fecha intercalada en el libro.")
@@ -117,6 +121,13 @@ def evaluar_operacion(meta_l, fecha_banco, fecha_libro, *,
             "permitido": False, "parcial": False,
             "motivo": "Hay incompatibilidad de cuenta, error de documento "
                       "o diferencia de saldos del extracto.",
+            "cierre": cierre,
+        }
+    if meta_l.get("altas_sin_aprobacion"):
+        return {
+            "permitido": False, "parcial": False,
+            "motivo": "El libro es un borrador con altas propuestas, "
+                      "no apto para validar nuevos movimientos.",
             "cierre": cierre,
         }
     if cierre["incidencias_sin_fecha"]:
