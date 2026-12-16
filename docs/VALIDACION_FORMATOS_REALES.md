@@ -377,6 +377,58 @@ figurar como pendiente, mientras el aviso CIERRE MENSUAL BLOQUEADO y
 las hojas Saldos_observados / Fechas_intercaladas siguen presentes.
 Revocar la decisión y verificar que los 50 movimientos reaparezcan.
 
+## Honorarios con fechas bancarias diferentes y alta de asientos faltantes
+
+### Pagos N:N de un mismo beneficiario con desfase
+
+IMI Concilia puede proponer, sin confirmar, un bloque donde:
+- existen al menos dos asientos del mismo día e importe en el libro;
+- existen igual cantidad de movimientos bancarios del mismo importe;
+- los débitos se ejecutaron entre el día contable y los dos días posteriores;
+- las descripciones sugieren el mismo beneficiario, sin concluir identidad.
+
+Por ejemplo, dos honorarios autorizados el 18/08 y ejecutados el 18/08
+y el 19/08. Deben seguirse cotejando los expedientes de cada obligación.
+El motor exacto original no se modifica. Los bloques duplicados sin
+desfase continúan usando el flujo N:N ya existente.
+
+### 07 · Incorporar pendientes al libro
+
+**Solo modo privado.** Esta pestaña lista exclusivamente los movimientos
+que siguen **Solo en extracto** luego de considerar los grupos validados
+y los casos complementarios. Nunca modifica el archivo institucional.
+
+1. Elegí el movimiento que falta en el libro. Los importes y fechas
+   bancarias no son editables; sí se puede declarar una fecha contable
+   del mismo mes, con diferencia máxima de 3 días.
+2. Completá beneficiario/concepto, revisor y explicación de la omisión.
+   Indicá el expediente administrativo si existe.
+3. Marcá «Verifiqué el expediente y la autorización» **solo si realmente
+   se cotejó el respaldo**. Si falta, la propuesta se guarda como
+   «Pendiente de respaldo».
+4. Descargá **Propuestas de alta (Excel)**: es una hoja de investigación,
+   no un asiento que se incorpora oficialmente.
+5. Para un libro de trabajo, la opción normal incluye solamente
+   propuestas con expediente y respaldo revisado. Excepcionalmente podés
+   habilitar **Incluir SIN respaldo**, con confirmación explícita.
+   El asiento se incorpora en un Excel de prueba **etiquetado**
+   «ALTA DE PRUEBA SIN RESPALDO - NO APROBADA».
+6. El Excel de trabajo usa A:K compatibles con el importador,
+   inserta los movimientos por fecha y proyecta los saldos posteriores.
+   Incorpora las hojas Altas_propuestas, Auditoria_saldos,
+   Fuente_original_A_K y Advertencias. **No preserva fórmulas,
+   estilos ni otras hojas del libro institucional.**
+7. Si reimportás el libro de prueba en 02 · Documentos, Concilia
+   reconoce el marcador de los asientos propuestos y **bloquea el cierre
+   mensual y nuevas validaciones parciales**, aunque la coincidencia
+   aritmética del pago aparezca ahora exacta. No falsificar una
+   conciliación independiente generando su contraparte desde el banco.
+
+**Nunca reemplazar el libro oficial por el borrador**. El asiento
+de Bosco u otro movimiento no documentado requiere el procedimiento
+administrativo de verificación/incorporación a cargo de la oficina
+competente. La app solo prepara propuestas auditables.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
