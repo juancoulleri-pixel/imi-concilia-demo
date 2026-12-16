@@ -429,6 +429,53 @@ de Bosco u otro movimiento no documentado requiere el procedimiento
 administrativo de verificación/incorporación a cargo de la oficina
 competente. La app solo prepara propuestas auditables.
 
+## Incorporación asistida de movimientos sin asiento
+
+En la pestaña **07 · Incorporar pendientes al libro** se pueden registrar
+propuestas para movimientos **únicamente del extracto** sin asiento en el
+libro. Está disponible solo en Docker privado autorizado.
+
+1. Seleccionar un movimiento bancario pendiente. Si ya existe un asiento
+   de igual importe con fecha a tres días o menos, la app **bloquea el alta**
+   para evitar crear una duplicación accidental. Primero revisar el caso
+   como desfase o agrupación.
+2. Registrar beneficiario/concepto, fecha contable, expediente si se dispone,
+   revisor y explicación documental. El importe y la fecha del extracto
+   permanecen inalterables. Sin expediente, la propuesta se conserva
+   **pendiente de respaldo**.
+3. Descargar el listado de propuestas (Excel) sin modificar el libro.
+4. Opcionalmente generar un **LIBRO AUMENTADO - BORRADOR** para ensayo.
+   Si no hay expediente, se requiere activar explícitamente la opción de
+   incluir propuestas sin respaldo y luego una segunda confirmación.
+   La columna K identifica inequívocamente cada asiento creado desde el
+   extracto como ALTA DE PRUEBA SIN RESPALDO / CON RESPALDO,
+   siempre NO APROBADA.
+5. La copia **reconstruye** la hoja A:K y proyecta los saldos desde la
+   primera alta. **NO preserva** el formato, las fórmulas, las otras
+   pestañas ni la validez contable del archivo original. Incluye hojas
+   con propuestas, auditoría de saldos, valores de la fuente y avisos.
+6. Al reimportar un borrador a IMI Concilia, el parser reconoce las filas
+   de ALTA DE PRUEBA; las coincidencias generadas por esos asientos se
+   marcan **Alta propuesta desde extracto (no aprobada)**. No se contabilizan
+   como conciliación independiente ni habilitan el cierre mensual.
+   Requieren registrar el asiento formalmente, fuera de este prototipo,
+   con la documentación y el procedimiento institucional correspondiente.
+
+**Caso de prueba:** el movimiento ficticio equivalente a un débito bancario
+sin asiento se puede proponer aun sin expediente, pero no debe desaparecer
+de los pendientes tras importarse el libro de ensayo. El original se
+conserva inalterado. Nunca cargar datos institucionales en la demo pública.
+
+### Honorarios en dos fechas
+
+Se conserva el algoritmo previo de coincidencia exacta y de bloque N:N
+de mismo día. Se añadió detección de N:N con **fecha de ejecución en banco
+de hasta dos días después de la fecha del libro**, solo si coinciden
+cantidad, importe y un nombre normalizado compatible. La correspondencia
+es una **sugerencia operativa**: no asigna cada transferencia a un
+expediente ni confirma identidad. Una revisión documentada sigue siendo
+obligatoria para considerar los movimientos vinculados.
+
 ## Límites actuales
 
 - Máximo 12 MB por PDF/Excel de extracto y libro.
