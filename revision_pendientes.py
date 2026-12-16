@@ -368,6 +368,13 @@ def pendientes_efectivos(pares_actualizados):
                 "Importe (ARS)":float(b.importe),"Descripción":b.concepto,
                 "Referencia":b.referencia,
                 "Situación":"Solo en extracto (sin vincular)"})
+        elif p["estado"]=="Alta propuesta desde extracto (no aprobada)" and p.get("banco"):
+            b=p["banco"]
+            resultado["banco"].append({
+                "ID":b.id,"Fecha":b.fecha.strftime("%d/%m/%Y"),
+                "Importe (ARS)":float(b.importe),"Descripción":b.concepto,
+                "Referencia":b.referencia,
+                "Situación":"Alta creada en borrador - PENDIENTE de aprobación"})
         elif p["estado"]=="Pendiente libro" and p.get("libro"):
             l=p["libro"]
             resultado["libro"].append({
