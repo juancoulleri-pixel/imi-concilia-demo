@@ -31,6 +31,15 @@ def pendientes_del_banco(pares):
             and p.get("banco") is not None}
 
 
+def asientos_similares(movimiento, movimientos_libro, tolerancia_dias=3):
+    """Evita agregar al libro asientos que podrían existir ya (otra fecha)."""
+    return [
+        l for l in movimientos_libro
+        if l.importe == movimiento.importe
+        and abs((l.fecha-movimiento.fecha).days) <= tolerancia_dias
+    ]
+
+
 def sugerir_beneficiario(concepto):
     """Solo una sugerencia para editar, nunca identifica a una persona."""
     s=re.sub(r"^\s*TRF:\s*\d+\s*", "", str(concepto or ""),flags=re.I)
