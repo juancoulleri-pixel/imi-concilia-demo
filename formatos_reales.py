@@ -197,12 +197,16 @@ def leer_libro_institucional(data, periodo):
     if not del_mes:
         raise ValueError(f"No hay operaciones del período {mes:02}/{anio} en el libro.")
     movimientos = []
+    altas_por_fila = {x["fila"]:x for x in altas_de_prueba}
     for r in del_mes:
         if r["debito"] or r["credito"]:
+            libro_id = f"L{len(movimientos)+1:03}"
             movimientos.append(Movimiento(
-                f"L{len(movimientos)+1:03}", r["fecha"],
+                libro_id, r["fecha"],
                 r["credito"] - r["debito"], r["concepto"],
                 r["saldo"], r["referencia"]))
+            if r["fila"] in altas_por_fila:
+                altas_por_fila[r["fila"]]["libro_id"] = libro_id
     retenciones = [r for r in del_mes if r["retencion"]]
     primero = del_mes[0]
     saldo_inicial = (primero["saldo"] - primero["credito"] +
