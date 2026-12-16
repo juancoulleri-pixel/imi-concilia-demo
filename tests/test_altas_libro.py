@@ -219,7 +219,7 @@ def test_bosco_sin_expediente_puede_crear_borrador_sin_fingir_conciliacion():
         documentos_id=DOC_ID,permitir_sin_respaldo=True)
     assert hojas["Advertencias"][6][1] == 1
     assert "SIN RESPALDO" in hojas["LIBRO BANCO"][8][10]
-    assert hojas["LIBRO BANCO"][8][7] is None
+    assert not hojas["LIBRO BANCO"][8][7]  # No se inventa expediente.
     resultado=exportar_xlsx(hojas)
     movimientos,meta=leer_libro_auto(resultado,periodo=(2026,8))
     assert any(x.importe==Decimal("-1148378.11") for x in movimientos)
