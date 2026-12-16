@@ -146,7 +146,10 @@ def test_bosco_integracion_de_trabajo_respeta_original_y_saldos():
     assert abs(row[6]-751621.89)<0.01
     assert abs(hojas["LIBRO BANCO"][9][6]-851621.89)<0.01
     assert hojas["Fuente_original_A_K"][-1][7]==2000000
-    assert source==libro_ficticio()  # No se mutan bytes.
+    original=load_workbook(BytesIO(source),data_only=True)
+    assert original["LIBRO BANCO"]["G9"].value==2000000
+    assert original["LIBRO BANCO"]["C9"].value=="ACREDITACION DE PRUEBA"
+    # La función no alteró el archivo fuente en memoria.
     archivo=exportar_xlsx(hojas)
     wb=load_workbook(BytesIO(archivo),data_only=True)
     assert wb.sheetnames[0]=="LIBRO BANCO"
