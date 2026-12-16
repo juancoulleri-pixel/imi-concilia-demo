@@ -19,6 +19,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 
 # Ejecutar el servicio con un usuario sin privilegios.
 RUN useradd --create-home --shell /usr/sbin/nologin appuser
+RUN install -d -m 700 -o appuser -g appuser /app/private
 COPY --chown=appuser:appuser . /app
 USER appuser
 

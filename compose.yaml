@@ -3,16 +3,25 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: imi-concilia:v3-sin-jev
-    container_name: imi-concilia-v3
+    image: imi-concilia:v3-validacion
+    container_name: imi-concilia-v3-validacion
     restart: unless-stopped
     init: true
     ports:
       # Disponible solo desde la PC local, no expuesto en Internet.
-      - "127.0.0.1:8501:8501"
+      - "127.0.0.1:8502:8501"
     environment:
       PYTHONUNBUFFERED: "1"
       STREAMLIT_SERVER_HEADLESS: "true"
       STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+      # Off por defecto; solo activar en una instalación privada y autorizada.
+      # No sustituye autenticación, aislamiento de red ni controles de acceso.
+      IMI_ENTORNO_PRIVADO: "${IMI_ENTORNO_PRIVADO:-false}"
+    volumes:
+      # Configuración privada persistente: no versionar cuentas ni CBU.
+      - imi_concilia_cuentas:/app/private
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  imi_concilia_cuentas:
