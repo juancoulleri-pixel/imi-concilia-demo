@@ -301,6 +301,12 @@ with tab_docs:
     if meta_l.get("formato") == "Libro Banco institucional IMI":
         st.caption(f"Retenciones en el mes: {meta_l.get('retenciones_cantidad', 0)}. "
                    "No se interpretan como transferencias bancarias.")
+        if meta_l.get("altas_sin_aprobacion"):
+            st.error(
+                f"LIBRO DE PRUEBA: {len(meta_l['altas_sin_aprobacion'])} "
+                "asiento(s) fueron agregados desde el mismo extracto. "
+                "Las coincidencias creadas así NO acreditan conciliación "
+                "independiente. El cierre del mes está bloqueado.")
         if not meta_l.get("saldo_coherente", True):
             st.error("El libro contiene inconsistencias en la cadena de saldos. "
                      "Las coincidencias que se muestren son exploratorias: "
@@ -382,6 +388,11 @@ with tab_concilia:
     elif errores:
         st.error("No se puede conciliar. Revisá los documentos y los avisos de Documentos.")
     elif pares:
+        if meta_l.get("altas_sin_aprobacion"):
+            st.error(
+                "MODO BORRADOR: este libro incluye asientos propuestos "
+                "desde el propio extracto. Las coincidencias automáticas "
+                "de esas filas NO implican una conciliación independiente.")
         grupos = sugerir_agrupaciones(pares)
         casos_complementarios = proponer_casos(pares, grupos)
         compensaciones = compensaciones_de_grupos(pares, grupos)
@@ -1541,16 +1552,23 @@ with tab_altas:
                 "IMI_Concilia_Propuestas_Alta.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 use_container_width=True)
+            st.markdown("#### Crear un libro banco ampliado DE TRABAJO")
+            incluir_sin_respaldo = st.checkbox(
+                "Incluir también propuestas SIN expediente o autorización "
+                "cotejada, solo como asientos PENDIENTES de respaldo en "
+                "una copia de prueba.",
+                value=False, key="alta_libro_permitir_no_verificados")
             listas = [p for p in propuestas_vigentes
-                      if p.get("respaldo_confirmado") and p.get("expediente")]
+                      if incluir_sin_respaldo or (
+                          p.get("respaldo_confirmado") and p.get("expediente"))]
             if listas:
-                st.markdown("#### Crear un libro banco ampliado DE TRABAJO")
                 st.caption(
-                    "El programa reconstruye A:K a partir de los valores "
-                    "cargados, inserta los asientos propuestos cronológicamente "
-                    "y proyecta los saldos posteriores. "
-                    "NO conserva las fórmulas, estilos ni pestañas auxiliares "
-                    "del libro institucional. No sustituye al original.")
+                    "Copia de TRABAJO: se reconstruye A:K, se insertan asientos "
+                    "con etiquetas explícitas de respaldo y se proyectan "
+                    "saldos posteriores. NO se conservan fórmulas, estilos "
+                    "ni otras pestañas. Este Excel no es el libro oficial, "
+                    "y reimportarlo NO prueba la conciliación: su cierre "
+                    "queda bloqueado como libro de prueba.")
                 confirmar_borrador = st.checkbox(
                     "Entiendo que la copia es SOLO PARA PRUEBAS, "
                     "que pierde fórmulas/estilos del libro fuente y que "
@@ -1565,7 +1583,8 @@ with tab_altas:
                         hojas_trabajo = construir_libro_ensayo(
                             archivo_l.getvalue(),listas,
                             meta_l=meta_l,
-                            documentos_id=st.session_state.documentos_id)
+                            documentos_id=st.session_state.documentos_id,
+                            permitir_sin_respaldo=incluir_sin_respaldo)
                         st.download_button(
                             "Descargar LIBRO AUMENTADO - BORRADOR (Excel)",
                             exportar_xlsx(hojas_trabajo),
@@ -1582,6 +1601,7 @@ with tab_altas:
                         st.error(f"No se generó el libro de prueba: {exc}")
             else:
                 st.warning(
-                    "Todas las propuestas siguen pendientes de respaldo. "
-                    "Podés descargarlas para investigación, pero no "
-                    "incorporarlas a un libro aumentado.")
+                    "Las propuestas carecen de expediente o cotejo documental. "
+                    "Podés descargar el listado de pendientes o activar "
+                    "explícitamente la inclusión como BORRADOR SIN RESPALDO. "
+                    "Eso NO equivale a corregir el libro oficial.")
