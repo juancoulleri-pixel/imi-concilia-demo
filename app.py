@@ -23,6 +23,10 @@ from nominas import (NominaError, extraer_nomina, buscar_paginas_candidatas,
                      validar_total_autorizado,
                      preparar_hojas_cotejo, exportar_pdf_cotejo)
 from controles_parciales import evaluar_operacion, estado_cierre_mensual
+from altas_libro import (
+    AltaLibroError, pendientes_del_banco, sugerir_beneficiario,
+    validar_propuesta, registrar_propuesta, preparar_hojas_propuestas,
+    construir_libro_ensayo)
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
                                   estados_conciliados,
@@ -85,6 +89,8 @@ if "historial_casos" not in st.session_state:
     st.session_state.historial_casos = []
 if "revision_casos_version" not in st.session_state:
     st.session_state.revision_casos_version = 0
+if "altas_propuestas" not in st.session_state:
+    st.session_state.altas_propuestas = {}
 
 with st.sidebar:
     st.markdown("### Archivos ficticios para probar")
@@ -101,9 +107,10 @@ with st.sidebar:
     st.divider()
     st.info("La rama v3 incorpora OCR opcional de documentos, sujeto a configuración de Tesseract.")
 
-tab_inicio, tab_docs, tab_concilia, tab_informe, tab_expedientes, tab_nominas = st.tabs(
+tab_inicio, tab_docs, tab_concilia, tab_informe, tab_expedientes, tab_nominas, tab_altas = st.tabs(
     ["01 · Resumen", "02 · Documentos", "03 · Conciliación", "04 · Informe",
-     "05 · Generar libro banco", "06 · Expediente y nómina"])
+     "05 · Generar libro banco", "06 · Expediente y nómina",
+     "07 · Incorporar pendientes al libro"])
 
 with tab_docs:
     st.subheader("Importar extracto bancario y libro banco")
@@ -189,6 +196,7 @@ if archivo_b and archivo_l:
         st.session_state.historial_casos = []
         st.session_state.revision_casos_version += 1
         st.session_state.pop("aviso_casos_guardado", None)
+        st.session_state.altas_propuestas = {}
     try:
         if archivo_b.name.lower().endswith(".pdf"):
             mov_b, meta_b = leer_extracto_pdf(archivo_b.getvalue())
@@ -1390,3 +1398,187 @@ with tab_nominas:
                         st.caption("Los informes son borradores sin nombres "
                                    "ni números de identificación. El expediente "
                                    "original permanece en el equipo autorizado.")
+
+
+
+with tab_altas:
+    st.subheader("Incorporar movimientos del extracto que faltan en el libro")
+    st.warning(
+        "SOLO BORRADORES. Un movimiento bancario demuestra una ejecución, "
+        "pero no autoriza por sí mismo un asiento contable. "
+        "La app nunca modifica el Excel original, SIIF ni la contabilidad "
+        "institucional. Una propuesta no cuenta como conciliación aprobada.")
+    if not MODO_PRIVADO:
+        st.error(
+            "Esta función no admite documentación institucional en la demo "
+            "pública. Utilizá una instancia local privada autorizada.")
+    elif not archivo_b or not archivo_l or not pares or errores:
+        st.info("Cargá primero extracto y libro compatibles en "
+                "02 · Documentos y revisá las advertencias.")
+    else:
+        candidatos_alta = pendientes_del_banco(pares_actualizados)
+        st.metric("Movimientos solo en extracto, elegibles para propuesta",
+                  len(candidatos_alta))
+        if candidatos_alta:
+            tabla_alta = [
+                {
+                    "ID":m.id,"Fecha banco":m.fecha.strftime("%d/%m/%Y"),
+                    "Importe (ARS)":float(m.importe),
+                    "Descripción":m.concepto,
+                } for m in candidatos_alta.values()
+            ]
+            st.dataframe(pd.DataFrame(tabla_alta),hide_index=True,
+                         use_container_width=True)
+            elegido = st.selectbox(
+                "Movimiento bancario sin asiento",
+                sorted(candidatos_alta),
+                format_func=lambda key: (
+                    f'{key} · {candidatos_alta[key].fecha:%d/%m/%Y} · '
+                    f'$ {candidatos_alta[key].importe} · '
+                    f'{candidatos_alta[key].concepto[:55]}'))
+            mov_alta = candidatos_alta[elegido]
+            anteriores = st.session_state.altas_propuestas.get(elegido,{})
+            similares = [
+                l for l in mov_l
+                if l.importe == mov_alta.importe and
+                abs((l.fecha-mov_alta.fecha).days) <= 3
+            ]
+            if similares:
+                st.error(
+                    "Ya hay asientos del libro con el MISMO importe y fechas "
+                    "próximas. Antes de proponer otro asiento, verificá "
+                    "que no sea un pago ya registrado o una diferencia "
+                    "de fecha.")
+                st.dataframe(pd.DataFrame([
+                    {"Asiento":l.id,"Fecha":l.fecha.strftime("%d/%m/%Y"),
+                     "Beneficiario":l.concepto,
+                     "Importe":float(l.importe)}
+                    for l in similares]),hide_index=True)
+            with st.form(f"alta_libro_{elegido}"):
+                st.markdown("#### Datos del asiento propuesto")
+                st.caption(
+                    f"Movimiento {elegido}: fecha e importe bancarios "
+                    "son inalterables. El operador documenta a qué "
+                    "obligación corresponde.")
+                beneficiario_alta = st.text_input(
+                    "Beneficiario / concepto contable",
+                    value=anteriores.get("beneficiario") or
+                    sugerir_beneficiario(mov_alta.concepto),
+                    max_chars=120)
+                expediente_alta = st.text_input(
+                    "Expediente o respaldo administrativo",
+                    value=anteriores.get("expediente", ""),
+                    help="Podés guardar una propuesta sin expediente, "
+                         "pero NO incorporarla a un libro de trabajo "
+                         "hasta identificar su respaldo.")
+                fecha_contable_alta = st.date_input(
+                    "Fecha contable propuesta",
+                    value=(date.fromisoformat(anteriores["fecha_contable"])
+                           if anteriores.get("fecha_contable")
+                           else mov_alta.fecha))
+                responsable_alta = st.text_input(
+                    "Revisor / preparó (declarado, no autenticado)",
+                    value=anteriores.get("revisor_declarado",""),
+                    max_chars=100)
+                motivo_alta = st.text_area(
+                    "Motivo de la omisión y explicación del asiento",
+                    value=anteriores.get("observaciones", ""),
+                    max_chars=500,
+                    placeholder="Operación ejecutada en extracto y no registrada "
+                                "en libro. Indicar motivo y verificación realizada.")
+                respaldo_alta = st.checkbox(
+                    "Verifiqué el expediente y la autorización del pago. "
+                    "La cuenta y el importe corresponden al extracto y no "
+                    "existe un asiento duplicado en el libro.",
+                    value=bool(anteriores.get("respaldo_confirmado",False)))
+                enviar_alta = st.form_submit_button(
+                    "Guardar propuesta de incorporación",type="primary")
+            if enviar_alta:
+                try:
+                    if not compatible or saldos_errores:
+                        raise AltaLibroError(
+                            "Cuenta incompatible o saldo del extracto irregular.")
+                    candidata = validar_propuesta(
+                        mov_alta,beneficiario=beneficiario_alta,
+                        expediente=expediente_alta,
+                        observaciones=motivo_alta,
+                        revisor=responsable_alta,
+                        documentos_id=st.session_state.documentos_id,
+                        cuenta=meta_l.get("cuenta"),
+                        respaldo_confirmado=respaldo_alta,
+                        fecha_contable=fecha_contable_alta)
+                    st.session_state.altas_propuestas = registrar_propuesta(
+                        pares_actualizados,st.session_state.altas_propuestas,
+                        candidata)
+                    st.success(
+                        "Propuesta registrada localmente. NO se modificó el "
+                        "libro original ni disminuyeron los pendientes.")
+                except (AltaLibroError,ValueError) as exc:
+                    st.error(str(exc))
+        else:
+            st.success("No hay movimientos solo en extracto para proponer.")
+        # Al cerrar o cambiar cualquiera de los documentos, se vacían
+        # automáticamente las propuestas vinculadas a la huella anterior.
+        propuestas_vigentes = [
+            p for p in st.session_state.altas_propuestas.values()
+            if p["documentos_sha256"] == st.session_state.documentos_id
+            and p["id_banco"] in candidatos_alta]
+        if propuestas_vigentes:
+            st.markdown("#### Propuestas preparadas")
+            st.dataframe(pd.DataFrame([
+                {"Banco":p["id_banco"],"Fecha":p["fecha_banco"],
+                 "Importe ARS":float(p["importe"]),
+                 "Beneficiario":p["beneficiario"],
+                 "Expediente":p["expediente"],"Estado":p["estado"]}
+                for p in propuestas_vigentes]),
+                hide_index=True,use_container_width=True)
+            st.download_button(
+                "Descargar propuestas de alta (Excel)",
+                exportar_xlsx(preparar_hojas_propuestas(propuestas_vigentes)),
+                "IMI_Concilia_Propuestas_Alta.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True)
+            listas = [p for p in propuestas_vigentes
+                      if p.get("respaldo_confirmado") and p.get("expediente")]
+            if listas:
+                st.markdown("#### Crear un libro banco ampliado DE TRABAJO")
+                st.caption(
+                    "El programa reconstruye A:K a partir de los valores "
+                    "cargados, inserta los asientos propuestos cronológicamente "
+                    "y proyecta los saldos posteriores. "
+                    "NO conserva las fórmulas, estilos ni pestañas auxiliares "
+                    "del libro institucional. No sustituye al original.")
+                confirmar_borrador = st.checkbox(
+                    "Entiendo que la copia es SOLO PARA PRUEBAS, "
+                    "que pierde fórmulas/estilos del libro fuente y que "
+                    "su incorporación requiere aprobación institucional.",
+                    key="alta_libro_confirma_borrador")
+                if confirmar_borrador:
+                    try:
+                        if not compatible or errores or saldos_errores:
+                            raise AltaLibroError(
+                                "Se necesita un extracto consistente y "
+                                "cuentas verificadas.")
+                        hojas_trabajo = construir_libro_ensayo(
+                            archivo_l.getvalue(),listas,
+                            meta_l=meta_l,
+                            documentos_id=st.session_state.documentos_id)
+                        st.download_button(
+                            "Descargar LIBRO AUMENTADO - BORRADOR (Excel)",
+                            exportar_xlsx(hojas_trabajo),
+                            "IMI_Concilia_Libro_Aumentado_SOLO_PRUEBA.xlsx",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            use_container_width=True,type="primary")
+                        st.info(
+                            "Para medir el efecto sobre la conciliación, "
+                            "descargá esta COPIA y cargala como Libro banco "
+                            "en 02 · Documentos. Eso reinicia las revisiones "
+                            "de sesión; exportalas primero. "
+                            "El original no se modifica.")
+                    except (AltaLibroError,ValueError,TypeError) as exc:
+                        st.error(f"No se generó el libro de prueba: {exc}")
+            else:
+                st.warning(
+                    "Todas las propuestas siguen pendientes de respaldo. "
+                    "Podés descargarlas para investigación, pero no "
+                    "incorporarlas a un libro aumentado.")
