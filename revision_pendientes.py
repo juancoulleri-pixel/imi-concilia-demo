@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
+import re
+import unicodedata
 from hashlib import sha256
 import json
 
@@ -88,6 +90,73 @@ def proponer_casos(pares, grupos=None):
                 "NO identifica a qué beneficiario corresponde cada transferencia."),
             "asignacion_individual":False,
         })
+    # Segunda pasada: pagos múltiples de un beneficiario realizados con
+    # desfase de 1-2 días. Conservamos los bloques anteriores sin cambiarlos.
+    def nombre_resumido(concepto):
+        s = unicodedata.normalize("NFKD", str(concepto or "").upper())
+        s = "".join(c for c in s if not unicodedata.combining(c))
+        s = re.sub(r"^TRF\s*:\s*\d+\s*", "", s)
+        partes = re.findall(r"[A-Z]{3,}", s)
+        return partes[:2]
+
+    def nombres_compatibles(bs, ls):
+        n_b = [nombre_resumido(b.concepto) for b in bs]
+        n_l = [nombre_resumido(l.concepto) for l in ls]
+        if any(len(x) < 2 for x in n_b + n_l):
+            return False
+        # Indicio de denominación común, NO identificación confirmada.
+        base = n_l[0]
+        def coincide(x):
+            return (x[0] == base[0] and
+                    (x[1].startswith(base[1][:4])
+                     or base[1].startswith(x[1][:4])))
+        return all(coincide(x) for x in n_b+n_l)
+
+    ya_b = {b for p in propuestas for b in p["ids_banco"]}
+    ya_l = {l for p in propuestas for l in p["ids_libro"]}
+    por_importe_b = defaultdict(list)
+    por_importe_l = defaultdict(list)
+    for (fecha, monto), bs in pendientes_b.items():
+        por_importe_b[monto].extend(b for b in bs if b.id not in ya_b)
+    for (fecha, monto), ls in pendientes_l.items():
+        por_importe_l[monto].extend(l for l in ls if l.id not in ya_l)
+    for monto, ls_todos in por_importe_l.items():
+        bs_todos = por_importe_b.get(monto, [])
+        if len(ls_todos) < 2 or len(bs_todos) < 2:
+            continue
+        for dia_l in sorted({l.fecha for l in ls_todos}):
+            ls = [l for l in ls_todos if l.fecha == dia_l and l.id not in ya_l]
+            if len(ls) < 2:
+                continue
+            bs = [b for b in bs_todos
+                  if b.id not in ya_b and
+                  0 <= (b.fecha-dia_l).days <= 2]
+            # Nunca seleccionar subconjuntos arbitrarios: ante muchos
+            # candidatos, no se propone el bloque.
+            if len(bs) != len(ls) or not any(b.fecha != dia_l for b in bs):
+                continue
+            if not nombres_compatibles(bs, ls):
+                continue
+            propuesta = {
+                "tipo": "Bloque N:N con desfase de ejecución",
+                "ids_banco": sorted(b.id for b in bs),
+                "ids_libro": sorted(l.id for l in ls),
+                "importe": str(monto),
+                "cantidad_banco": len(bs),
+                "cantidad_libro": len(ls),
+                "fechas_banco": sorted({b.fecha.isoformat() for b in bs}),
+                "fechas_libro": [dia_l.isoformat()],
+                "dias_desfase": max((b.fecha-dia_l).days for b in bs),
+                "evidencia": (
+                    "Mismo importe, cantidad, nombre compatible y registro "
+                    "del libro en un día; débitos ejecutados en hasta 2 días "
+                    "posteriores. NO se asignan transferencias a expedientes "
+                    "individuales ni se verifica identidad solo por nombre."),
+                "asignacion_individual": False,
+            }
+            propuestas.append(propuesta)
+            ya_b.update(propuesta["ids_banco"])
+            ya_l.update(propuesta["ids_libro"])
     return sorted(propuestas,key=lambda p:(
         p["fechas_banco"][0],p["tipo"],p["importe"]))
 
@@ -114,11 +183,21 @@ def _validar_integridad(caso,pares):
             p["estado"]=="Revisar fecha" and p.get("banco")==bs[0]
             and p.get("libro")==ls[0] for p in pares):
             raise RevisionComplementariaError("La pareja fue modificada.")
-    elif caso["tipo"]=="Bloque N:N mismo importe":
+    elif caso["tipo"] in (
+            "Bloque N:N mismo importe", "Bloque N:N con desfase de ejecución"):
         if len(bs)<2 or len(bs)!=len(ls):
             raise RevisionComplementariaError("El bloque no contiene multiplicidades iguales.")
-        if len({x.fecha for x in bs+ls})!=1:
-            raise RevisionComplementariaError("Los movimientos no tienen la misma fecha.")
+        if caso["tipo"]=="Bloque N:N mismo importe":
+            if len({x.fecha for x in bs+ls})!=1:
+                raise RevisionComplementariaError("Los movimientos no tienen la misma fecha.")
+        else:
+            if len({x.fecha for x in ls}) != 1:
+                raise RevisionComplementariaError("El bloque tiene fechas de libro ambiguas.")
+            dia=ls[0].fecha
+            if not all(0 <= (b.fecha-dia).days <= 2 for b in bs):
+                raise RevisionComplementariaError("Desfase fuera de tolerancia de 2 días.")
+            if not any(b.fecha != dia for b in bs):
+                raise RevisionComplementariaError("No hay desfase de ejecución.")
         if (any(not any(p["estado"]=="Pendiente banco" and
                         p.get("banco")==b for p in pares) for b in bs)
                 or any(not any(p["estado"]=="Pendiente libro" and
