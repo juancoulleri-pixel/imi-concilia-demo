@@ -25,7 +25,7 @@ from nominas import (NominaError, extraer_nomina, buscar_paginas_candidatas,
 from controles_parciales import evaluar_operacion, estado_cierre_mensual
 from altas_libro import (
     AltaLibroError, pendientes_del_banco, sugerir_beneficiario,
-    validar_propuesta, registrar_propuesta, preparar_hojas_propuestas,
+    asientos_similares, validar_propuesta, registrar_propuesta, preparar_hojas_propuestas,
     construir_libro_ensayo)
 from revision_agrupaciones import (RevisionAgrupacionError, clave_grupo,
                                   cobertura, guardar_revisiones,
@@ -1438,11 +1438,7 @@ with tab_altas:
                     f'{candidatos_alta[key].concepto[:55]}'))
             mov_alta = candidatos_alta[elegido]
             anteriores = st.session_state.altas_propuestas.get(elegido,{})
-            similares = [
-                l for l in mov_l
-                if l.importe == mov_alta.importe and
-                abs((l.fecha-mov_alta.fecha).days) <= 3
-            ]
+            similares = asientos_similares(mov_alta,mov_l)
             if similares:
                 st.error(
                     "Ya hay asientos del libro con el MISMO importe y fechas "
@@ -1498,6 +1494,12 @@ with tab_altas:
                     if not compatible or saldos_errores:
                         raise AltaLibroError(
                             "Cuenta incompatible o saldo del extracto irregular.")
+                    if similares:
+                        raise AltaLibroError(
+                            "Hay un asiento de igual importe y fecha cercana "
+                            "en el libro. No generes un asiento duplicado: "
+                            "primero resolvé la coincidencia o el desfase "
+                            "en 03 · Conciliación.")
                     candidata = validar_propuesta(
                         mov_alta,beneficiario=beneficiario_alta,
                         expediente=expediente_alta,
