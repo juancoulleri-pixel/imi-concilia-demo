@@ -9,8 +9,9 @@ from core import Movimiento,conciliar
 from revision_pendientes import proponer_casos,clave_caso,guardar_casos
 from altas_libro import (
     AltaLibroError,pendientes_del_banco,asientos_similares,validar_propuesta,
-    registrar_propuesta,preparar_hojas_propuestas,construir_libro_ensayo)
-from reportes import exportar_xlsx
+    registrar_propuesta,preparar_hojas_propuestas,construir_libro_ensayo,
+    marcar_altas_no_aprobadas, ESTADO_ALTA_PENDIENTE)
+from reportes import exportar_xlsx,preparar_hojas
 from formatos_reales import leer_libro_auto
 
 DOC_ID="d"*64
@@ -224,6 +225,21 @@ def test_bosco_sin_expediente_puede_crear_borrador_sin_fingir_conciliacion():
     assert any(x.importe==Decimal("-1148378.11") for x in movimientos)
     assert len(meta["altas_sin_aprobacion"])==1
     assert meta["altas_sin_respaldo"]==1
+    assert meta["altas_sin_aprobacion"][0]["libro_id"]
+    borrador_pares=conciliar([m],movimientos)
+    assert any(p["estado"]=="Conciliado exacto" for p in borrador_pares)
+    borrador_protegido=marcar_altas_no_aprobadas(borrador_pares,meta)
+    assert sum(p["estado"]==ESTADO_ALTA_PENDIENTE
+               for p in borrador_protegido)==1
+    assert not any(p["estado"]=="Conciliado exacto"
+                   for p in borrador_protegido)
+    from revision_pendientes import pendientes_efectivos
+    detalles=pendientes_efectivos(borrador_protegido)
+    assert detalles["banco"][0]["ID"]=="B068"
+    assert "PENDIENTE" in detalles["banco"][0]["Situación"]
+    hojas_reporte=preparar_hojas(
+        borrador_protegido,{},{"periodo":"08/2026"})
+    assert len(hojas_reporte["Por_revisar"])>1
     assert not estado_cierre_mensual(meta)["habilitado"]
     assert not evaluar_operacion(meta,"2026-08-18","2026-08-18")["permitido"]
     assert any("NO constituyen" in a for a in meta["advertencias"])
