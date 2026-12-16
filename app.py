@@ -1,5 +1,6 @@
 """IMI Concilia — demo web: todos los datos de ejemplo son ficticios."""
 from pathlib import Path
+from datetime import date
 from io import BytesIO
 import hashlib
 import os
