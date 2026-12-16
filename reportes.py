@@ -5,6 +5,7 @@ from xml.sax.saxutils import escape
 from revision_agrupaciones import (clave_grupo, cobertura, estados_conciliados,
                                    ESTADO_GRUPO_CONCILIADO)
 from compensaciones import hoja_compensaciones
+from altas_libro import ESTADO_ALTA_PENDIENTE
 from revision_pendientes import (estado_complementario, hoja_casos, clave_caso,
                                  ESTADO_LOTE, ESTADO_FECHA)
 
@@ -57,6 +58,8 @@ def preparar_hojas(pares, revisiones, metadatos, *, agrupaciones=None,
              cob["asientos_libro_vinculados"]],
             ["Solo en extracto (pendientes)", cont["Pendiente banco"]],
             ["Solo en libro (pendientes)", cont["Pendiente libro"]],
+            ["Altas propuestas desde extracto (NO conciliadas)",
+             cont[ESTADO_ALTA_PENDIENTE]],
             ["Diferencias por revisar",
              cont["Revisar fecha"] + cont["Revisar importe"]],
         ])
@@ -354,6 +357,8 @@ def exportar_pdf(pares, revisiones, meta, *, agrupaciones=None,
              str(c["asientos_libro_vinculados"])],
             ["Solo en extracto", str(counts["Pendiente banco"])],
             ["Solo en libro", str(counts["Pendiente libro"])],
+            ["Altas en borrador pendientes, NO conciliadas",
+             str(counts[ESTADO_ALTA_PENDIENTE])],
             ["Diferencias de fecha/importe", str(
                 counts["Revisar fecha"] + counts["Revisar importe"])],
             ["Bloques de importes verificados (mov. banco)",
