@@ -173,9 +173,12 @@ def _fecha_fila(row):
 def _alta_fila(a):
     d=date.fromisoformat(a["fecha_contable"])
     m=Decimal(a["importe"])
+    marca = ("ALTA DE PRUEBA CON RESPALDO - NO APROBADA"
+             if a["respaldo_confirmado"] else
+             "ALTA DE PRUEBA SIN RESPALDO - NO APROBADA")
     return [d,"Transf.",a["beneficiario"],
             float(-m) if m<0 else None,float(m) if m>0 else None,
-            None,None,a["expediente"],None,d,"ALTA EN PRUEBA"]
+            None,None,a["expediente"],None,d,marca]
 
 
 def _altas_tabla(altas):
@@ -208,7 +211,8 @@ def preparar_hojas_propuestas(altas):
     }
 
 
-def construir_libro_ensayo(data, altas, *, meta_l, documentos_id):
+def construir_libro_ensayo(data, altas, *, meta_l, documentos_id,
+                          permitir_sin_respaldo=False):
     """Reconstruye libro de TRABAJO reimportable desde fuente inalterada.
 
     Limitación deliberada: NO copia estilos/fórmulas ni pestañas auxiliares;
@@ -221,9 +225,19 @@ def construir_libro_ensayo(data, altas, *, meta_l, documentos_id):
         raise AltaLibroError("No hay altas propuestas.")
     if len(entradas)>MAX_ALTAS:
         raise AltaLibroError("Demasiadas altas para un libro de prueba.")
-    if not all(a.get("respaldo_confirmado") and a.get("expediente")
-               for a in entradas):
-        raise AltaLibroError("Hay propuestas sin expediente o cotejo documental.")
+    sin_respaldo = [a for a in entradas if not (
+        a.get("respaldo_confirmado") and a.get("expediente"))]
+    if sin_respaldo and not permitir_sin_respaldo:
+        raise AltaLibroError(
+            "Hay propuestas sin expediente o cotejo documental. "
+            "Solo pueden exportarse en un BORRADOR expresamente habilitado.")
+    if any(not a.get("observaciones") or not a.get("revisor_declarado")
+           for a in entradas):
+        raise AltaLibroError(
+            "Todas las propuestas requieren responsable y fundamento.")
+    if any(not a.get("fecha_contable") or not a.get("importe")
+           for a in entradas):
+        raise AltaLibroError("La propuesta tiene fecha o importe incompleto.")
     if len({a["id_banco"] for a in entradas}) != len(entradas):
         raise AltaLibroError("Un movimiento del banco está seleccionado dos veces.")
     if any(a["documentos_sha256"] != documentos_id for a in entradas):
@@ -312,6 +326,10 @@ def construir_libro_ensayo(data, altas, *, meta_l, documentos_id):
         ["Saldos posteriores","Proyección aritmética desde la primera alta"],
         ["Cierre mensual","No habilitado por esta operación"],
         ["Incorporaciones",len(entradas)],
+        ["Sin respaldo - NO CONCILIADAS",len(sin_respaldo)],
+        ["Con respaldo declarado - NO APROBADAS",len(entradas)-len(sin_respaldo)],
+        ["ADVERTENCIA","Las coincidencias inducidas por estas altas "
+         "NO prueban una conciliación independiente."],
         ["Filas originales sin fecha",sum(
             not _fecha_fila(r) and any(v is not None for v in r[1:])
             for r in cuerpo)],
