@@ -216,7 +216,7 @@ def test_bosco_sin_expediente_puede_crear_borrador_sin_fingir_conciliacion():
         meta_l={"saldo_coherente":True,
                 "asientos_fuera_periodo_intercalados":[]},
         documentos_id=DOC_ID,permitir_sin_respaldo=True)
-    assert hojas["Advertencias"][7][1] == 1
+    assert hojas["Advertencias"][6][1] == 1
     assert "SIN RESPALDO" in hojas["LIBRO BANCO"][8][10]
     assert hojas["LIBRO BANCO"][8][7] is None
     resultado=exportar_xlsx(hojas)
