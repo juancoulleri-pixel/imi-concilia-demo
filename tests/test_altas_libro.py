@@ -198,3 +198,36 @@ def test_alta_duplicada_por_fecha_cercana_se_detecta_antes_de_ofrecerla():
                 "OTRO PROVEEDOR")
     assert [x.id for x in asientos_similares(m,[similar,lejana])]==["L002"]
     assert asientos_similares(m,[lejana])==[]
+
+
+
+def test_bosco_sin_expediente_puede_crear_borrador_sin_fingir_conciliacion():
+    from controles_parciales import estado_cierre_mensual,evaluar_operacion
+    m,pares=caso_bosco()
+    p=validar_propuesta(
+        m,beneficiario="PERSONA DE PRUEBA",expediente="",
+        observaciones="Movimiento bancario real en el ejemplo ficticio, "
+                      "expediente administrativo todavía no localizado.",
+        revisor="Operador prueba",documentos_id=DOC_ID,
+        cuenta="990000000001607",respaldo_confirmado=False)
+    fuente=libro_ficticio()
+    hojas=construir_libro_ensayo(
+        fuente,[p],
+        meta_l={"saldo_coherente":True,
+                "asientos_fuera_periodo_intercalados":[]},
+        documentos_id=DOC_ID,permitir_sin_respaldo=True)
+    assert hojas["Advertencias"][7][1] == 1
+    assert "SIN RESPALDO" in hojas["LIBRO BANCO"][8][10]
+    assert hojas["LIBRO BANCO"][8][7] is None
+    resultado=exportar_xlsx(hojas)
+    movimientos,meta=leer_libro_auto(resultado,periodo=(2026,8))
+    assert any(x.importe==Decimal("-1148378.11") for x in movimientos)
+    assert len(meta["altas_sin_aprobacion"])==1
+    assert meta["altas_sin_respaldo"]==1
+    assert not estado_cierre_mensual(meta)["habilitado"]
+    assert not evaluar_operacion(meta,"2026-08-18","2026-08-18")["permitido"]
+    assert any("NO constituyen" in a for a in meta["advertencias"])
+    # El libro original permanece intacto: ninguna escritura al archivo.
+    from openpyxl import load_workbook
+    original=load_workbook(BytesIO(fuente),data_only=True)
+    assert original["LIBRO BANCO"]["C9"].value=="ACREDITACION DE PRUEBA"
