@@ -31,6 +31,41 @@ def pendientes_del_banco(pares):
             and p.get("banco") is not None}
 
 
+ESTADO_ALTA_PENDIENTE = "Alta propuesta desde extracto (no aprobada)"
+
+
+def marcar_altas_no_aprobadas(pares, metadatos_libro):
+    """Desclasifica coincidencias que el propio borrador creó.
+
+    Preserva todos los objetos y estados de core en los casos normales.
+    Un libro aumentado construido desde el banco no es una segunda
+    fuente independiente de conciliación.
+    """
+    ids={
+        a.get("libro_id")
+        for a in metadatos_libro.get("altas_sin_aprobacion", [])
+        if a.get("libro_id")
+    }
+    if not ids:
+        return pares
+    salida=[]
+    for p in pares:
+        l=p.get("libro")
+        if l and l.id in ids:
+            q=dict(p)
+            q["estado_automatico"]=p["estado"]
+            q["estado"]=ESTADO_ALTA_PENDIENTE
+            q["revision"]=True
+            q["observacion"]=(
+                "La correspondencia fue creada incorporando el movimiento "
+                "bancario a un libro DE PRUEBA. Requiere registro autorizado "
+                "independiente; NO está conciliado ni habilita cierre.")
+            salida.append(q)
+        else:
+            salida.append(p)
+    return salida
+
+
 def asientos_similares(movimiento, movimientos_libro, tolerancia_dias=3):
     """Evita agregar al libro asientos que podrían existir ya (otra fecha)."""
     return [
