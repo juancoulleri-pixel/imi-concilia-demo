@@ -23,14 +23,14 @@ def mov(id,d,m,concepto,ref=""):
 
 def test_honorarios_gutierrez_mismo_dia_libro_dos_dias_banco():
     banco=[
-        mov("B062","2026-08-18",-1200000,"TRF:27388760791 GUTIERREZ ROCI"),
-        mov("B069","2026-08-19",-1200000,"TRF:27388760791 GUTIERREZ ROCI"),
+        mov("B062","2026-08-18",-1200000,"TRF:99999999999 EJEMPLO LUC"),
+        mov("B069","2026-08-19",-1200000,"TRF:99999999999 EJEMPLO LUC"),
     ]
     libro=[
-        mov("L013","2026-08-18",-1200000,"GUTIERREZ ROCIO AYELEN",
-            "139-00130-2026"),
-        mov("L019","2026-08-18",-1200000,"GUTIERREZ ROCIO AYELEN",
-            "139-00148-2026"),
+        mov("L013","2026-08-18",-1200000,"EJEMPLO LUCO AYELEN",
+            "EXP-FICTICIO-130"),
+        mov("L019","2026-08-18",-1200000,"EJEMPLO LUCO AYELEN",
+            "EXP-FICTICIO-148"),
     ]
     pares=conciliar(banco,libro)
     casos=proponer_casos(pares)
@@ -46,25 +46,25 @@ def test_honorarios_gutierrez_mismo_dia_libro_dos_dias_banco():
 
 def test_honorarios_dias_diferentes_no_proponen_grupo_si_destinatarios_difieren():
     banco=[
-        mov("B1","2026-08-18",-1200000,"TRF:111 GUTIERREZ ROCI"),
+        mov("B1","2026-08-18",-1200000,"TRF:111 EJEMPLO LUC"),
         mov("B2","2026-08-19",-1200000,"TRF:112 OTRA PERSONA"),
     ]
     libro=[
-        mov("L1","2026-08-18",-1200000,"GUTIERREZ ROCIO AYELEN"),
-        mov("L2","2026-08-18",-1200000,"GUTIERREZ ROCIO AYELEN"),
+        mov("L1","2026-08-18",-1200000,"EJEMPLO LUCO AYELEN"),
+        mov("L2","2026-08-18",-1200000,"EJEMPLO LUCO AYELEN"),
     ]
     assert proponer_casos(conciliar(banco,libro))==[]
 
 
 def test_un_pago_ajeno_adicional_es_ambiguedad_no_se_agrega_al_bloque():
     banco=[
-        mov("B1","2026-08-18",-1200000,"TRF:111 GUTIERREZ ROCI"),
-        mov("B2","2026-08-19",-1200000,"TRF:112 GUTIERREZ ROCI"),
+        mov("B1","2026-08-18",-1200000,"TRF:111 EJEMPLO LUC"),
+        mov("B2","2026-08-19",-1200000,"TRF:112 EJEMPLO LUC"),
         mov("B3","2026-08-19",-1200000,"TRF:113 OTRA PERSONA"),
     ]
     libro=[
-        mov("L1","2026-08-18",-1200000,"GUTIERREZ ROCIO AYELEN"),
-        mov("L2","2026-08-18",-1200000,"GUTIERREZ ROCIO AYELEN"),
+        mov("L1","2026-08-18",-1200000,"EJEMPLO LUCO AYELEN"),
+        mov("L2","2026-08-18",-1200000,"EJEMPLO LUCO AYELEN"),
     ]
     assert proponer_casos(conciliar(banco,libro))==[]
 
@@ -94,7 +94,7 @@ def libro_ficticio():
 
 def caso_bosco():
     m=mov("B068","2026-08-18",-1148378.11,
-          "TRF:20322760087 BOSCO JUAN FRA","0")
+          "TRF:99900011122 PERSONA DE PRUEBA","0")
     pares=[{"banco":m,"libro":None,"estado":"Pendiente banco"}]
     return m,pares
 
@@ -102,7 +102,7 @@ def caso_bosco():
 def test_bosco_propuesta_sin_expediente_solo_exportable_como_pendiente():
     m,pares=caso_bosco()
     p=validar_propuesta(
-        m,beneficiario="BOSCO JUAN",expediente="",
+        m,beneficiario="PERSONA DE PRUEBA",expediente="",
         observaciones="No hay asiento en libro y falta expediente.",
         revisor="Operador prueba",documentos_id=DOC_ID,
         cuenta="990000000001607",respaldo_confirmado=False)
@@ -118,7 +118,7 @@ def test_bosco_propuesta_sin_expediente_solo_exportable_como_pendiente():
                               documentos_id=DOC_ID)
     with pytest.raises(AltaLibroError,match="expediente"):
         validar_propuesta(
-            m,beneficiario="BOSCO JUAN",expediente="",
+            m,beneficiario="PERSONA DE PRUEBA",expediente="",
             observaciones="Se revisó el gasto administrativo.",
             revisor="Operador prueba",documentos_id=DOC_ID,
             cuenta="990000000001607",respaldo_confirmado=True)
@@ -129,7 +129,7 @@ def test_bosco_integracion_de_trabajo_respeta_original_y_saldos():
     source=libro_ficticio()
     m,pares=caso_bosco()
     p=validar_propuesta(
-        m,beneficiario="BOSCO JUAN",expediente="EXP-FICTICIO-004",
+        m,beneficiario="PERSONA DE PRUEBA",expediente="EXP-FICTICIO-004",
         observaciones="Obligación pagada y autorizada, ausente en la fuente.",
         revisor="Operador prueba",documentos_id=DOC_ID,
         cuenta="990000000001607",respaldo_confirmado=True)
@@ -140,7 +140,7 @@ def test_bosco_integracion_de_trabajo_respeta_original_y_saldos():
         documentos_id=DOC_ID)
     assert len(hojas["LIBRO BANCO"])==10
     row=hojas["LIBRO BANCO"][8]
-    assert row[2]=="BOSCO JUAN"
+    assert row[2]=="PERSONA DE PRUEBA"
     assert row[3]==1148378.11
     assert row[7]=="EXP-FICTICIO-004"
     assert abs(row[6]-751621.89)<0.01
@@ -150,7 +150,7 @@ def test_bosco_integracion_de_trabajo_respeta_original_y_saldos():
     archivo=exportar_xlsx(hojas)
     wb=load_workbook(BytesIO(archivo),data_only=True)
     assert wb.sheetnames[0]=="LIBRO BANCO"
-    assert wb["LIBRO BANCO"]["C9"].value=="BOSCO JUAN"
+    assert wb["LIBRO BANCO"]["C9"].value=="PERSONA DE PRUEBA"
     assert wb["LIBRO BANCO"]["G10"].value==pytest.approx(851621.89)
     nuevos,meta=leer_libro_auto(archivo,periodo=(2026,8))
     assert meta["saldo_coherente"]
@@ -160,7 +160,7 @@ def test_bosco_integracion_de_trabajo_respeta_original_y_saldos():
 def test_nueva_propuesta_no_se_agrega_si_ya_no_es_pendiente():
     m,pares=caso_bosco()
     p=validar_propuesta(
-        m,beneficiario="BOSCO JUAN",expediente="EXP-4",
+        m,beneficiario="PERSONA DE PRUEBA",expediente="EXP-4",
         observaciones="Pago verificado contra documento ficticio.",
         revisor="Operador prueba",documentos_id=DOC_ID,
         cuenta="990000000001607")
@@ -172,7 +172,7 @@ def test_nueva_propuesta_no_se_agrega_si_ya_no_es_pendiente():
 def test_borrador_bloquea_fuente_inconsistente():
     m,pares=caso_bosco()
     p=validar_propuesta(
-        m,beneficiario="BOSCO JUAN",expediente="EXP-4",
+        m,beneficiario="PERSONA DE PRUEBA",expediente="EXP-4",
         observaciones="Pago verificado contra documento ficticio.",
         revisor="Operador prueba",documentos_id=DOC_ID,
         cuenta="990000000001607",respaldo_confirmado=True)
